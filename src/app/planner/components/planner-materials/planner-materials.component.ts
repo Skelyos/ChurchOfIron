@@ -40,6 +40,7 @@ export class PlannerMaterialsComponent {
   readonly selectedCharacter = signal('');
   readonly showCompleted = signal(false);
   readonly editingMaterial = signal('');
+  readonly collapsedGames = signal<ReadonlySet<GameId>>(new Set());
   readonly activeCharacter = computed(() =>
     this.characters().some((character) => character.id === this.selectedCharacter()) ? this.selectedCharacter() : '');
   readonly unavailableIcons = signal(new Set<string>());
@@ -67,6 +68,15 @@ export class PlannerMaterialsComponent {
   private readonly experienceItems = new Map(EXPERIENCE_GROUPS.flatMap((group) =>
     group.items.map((item, index) => [item.id, { group, index }] as const)));
   readonly experienceItemIds = new Set(this.experienceItems.keys());
+
+  toggleGame(game: GameId): void {
+    this.collapsedGames.update((collapsed) => {
+      const next = new Set(collapsed);
+      if (next.has(game)) next.delete(game);
+      else next.add(game);
+      return next;
+    });
+  }
 
   experienceName(id: string): string {
     if (id.endsWith(':weapon-exp')) return 'Weapon EXP';

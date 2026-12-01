@@ -4,6 +4,55 @@ import { GAMES, GameId } from '../../models/planner.model';
 import { materialTierBorderColor, PlannerMaterialsComponent } from './planner-materials.component';
 
 describe('planner material display', () => {
+  it('collapses game groups independently and retains their state when filters hide them', async () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const groups = GAMES.slice(0, 2).map((game, index) => ({
+      game,
+      sections: [{ id: 'promotion', label: 'Promotion', rows: [{
+        materialId: `${game.id}:item`, required: 2, owned: 1, missing: 1,
+        characters: [{ id: `character-${index}`, name: `Character ${index}`, required: 2 }],
+      }] }],
+    }));
+    fixture.componentRef.setInput('groups', groups);
+    fixture.componentRef.setInput('materials', new Map());
+    fixture.componentRef.setInput('inventory', {});
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.componentRef.setInput('characters', [
+      { id: 'character-0', name: 'Character 0' }, { id: 'character-1', name: 'Character 1' },
+    ]);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (index: number) => root.querySelector<HTMLButtonElement>(
+      `[aria-controls="materials-game-${groups[index].game.id}"]`)!;
+    const content = (index: number) => root.querySelector<HTMLElement>(
+      `#materials-game-${groups[index].game.id}`)!;
+    expect(button(0).getAttribute('aria-expanded')).toBe('true');
+    expect(content(0).hidden).toBeFalse();
+    expect(content(1).hidden).toBeFalse();
+    button(0).click();
+    fixture.detectChanges();
+    expect(button(0).getAttribute('aria-expanded')).toBe('false');
+    expect(content(0).hidden).toBeTrue();
+    expect(getComputedStyle(content(0)).display).toBe('none');
+    expect(content(1).hidden).toBeFalse();
+
+    fixture.componentInstance.selectedCharacter.set('character-1');
+    fixture.detectChanges();
+    expect(root.querySelector(`#materials-game-${groups[0].game.id}`)).toBeNull();
+    fixture.componentInstance.selectedCharacter.set('');
+    fixture.detectChanges();
+    expect(content(0).hidden).toBeTrue();
+    expect(button(0).getAttribute('aria-expanded')).toBe('false');
+    button(0).click();
+    fixture.detectChanges();
+    expect(content(0).hidden).toBeFalse();
+    expect(button(0).getAttribute('aria-expanded')).toBe('true');
+    await fixture.whenStable();
+    expect(content(0).querySelector<HTMLInputElement>('input')?.value).toBe('1');
+    fixture.destroy();
+  });
+
   it('filters materials without reallocating shared totals and keeps an edited completed item until blur', () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     const group = {

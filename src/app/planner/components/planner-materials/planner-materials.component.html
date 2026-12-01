@@ -26,7 +26,14 @@
   }
 }
 @for (group of displayGroups(); track group.game.id) {
-  <h3>{{ gameTitles().get(group.game.id) ?? group.game.name }}</h3>
+  <h3 class="material-game-heading">
+    <button type="button" [attr.aria-expanded]="!collapsedGames().has(group.game.id)"
+      [attr.aria-controls]="'materials-game-' + group.game.id" (click)="toggleGame(group.game.id)">
+      <span class="material-game-arrow" aria-hidden="true"></span>
+      {{ gameTitles().get(group.game.id) ?? group.game.name }}
+    </button>
+  </h3>
+  <div [id]="'materials-game-' + group.game.id" [hidden]="collapsedGames().has(group.game.id)">
   @for (section of group.sections; track section.id) {
     <section class="material-section">
       <h4 class="material-section-heading">{{ section.label }}</h4>
@@ -90,6 +97,7 @@
       </div>
     </section>
   }
+  </div>
 }
 @if (unresolvedInventory().length) {
   <h3>Unresolved saved inventory</h3>

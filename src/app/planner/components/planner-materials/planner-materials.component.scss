@@ -22,6 +22,31 @@
   border-radius: 6px;
 }
 
+.material-game-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.material-game-arrow {
+  font-size: 0.75em;
+}
+
+.material-game-arrow::before {
+  content: '\25b6';
+}
+
+button[aria-expanded='true'] .material-game-arrow::before {
+  content: '\25bc';
+}
+
 .material-section {
   margin-bottom: 24px;
 }
