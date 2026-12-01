@@ -3,8 +3,9 @@
   <mat-checkbox [checked]="keepEventOpen()" (change)="keepEventOpen.set($event.checked)">Keep open</mat-checkbox>
 </h2>
 <mat-dialog-content>
-  <p>Manual events are saved in this browser. No documented public Seelie activity feed is available to connect.</p>
-  <p class="muted">Enter all event times in UTC.</p>
+  <p>Manual events are saved in this browser.</p>
+  <p class="muted">Enter event times in your browser's local time zone.</p>
+  <p class="muted">During clock changes, skipped times are invalid; repeated times use the earlier occurrence.</p>
   <mat-form-field appearance="outline" class="full-width">
     <mat-label>Game</mat-label>
     <mat-select [value]="eventGame()" (selectionChange)="selectEventGame($event.value)">
@@ -19,11 +20,11 @@
       <input matInput name="eventName" [(ngModel)]="eventDraft.name" required />
     </mat-form-field>
     <mat-form-field appearance="outline">
-      <mat-label>Start (UTC)</mat-label>
+      <mat-label>Start (local time)</mat-label>
       <input matInput type="datetime-local" step="0.001" name="eventStart" [(ngModel)]="eventDraft.startsAt" required />
     </mat-form-field>
     <mat-form-field appearance="outline">
-      <mat-label>End (UTC)</mat-label>
+      <mat-label>End (local time)</mat-label>
       <input matInput type="datetime-local" step="0.001" name="eventEnd" [(ngModel)]="eventDraft.endsAt" required />
     </mat-form-field>
     <mat-form-field appearance="outline" class="description-field">

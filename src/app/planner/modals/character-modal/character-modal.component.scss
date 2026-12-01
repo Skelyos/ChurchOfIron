@@ -1,35 +1,3 @@
-.dialog-title-content {
-  display: flex;
-  align-items: center;
-
-  span {
-    margin-right: 8px;
-  }
-}
-
-.notice-list {
-  color: var(--mat-sys-on-surface-variant, #b9b6c4);
-  font-size: 0.875rem;
-}
-
-.notice-list p {
-  margin: 0 0 8px;
-}
-
-.source-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 10px 0 16px;
-  color: var(--mat-sys-on-surface-variant, #b9b6c4);
-  font-size: 0.8rem;
-}
-
-.source-status button {
-  margin-left: auto;
-}
-
 .catalog-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));

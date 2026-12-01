@@ -21,6 +21,7 @@ describe('weapon catalog loading', () => {
     TestBed.configureTestingModule({ providers: [{
       provide: CatalogService, useValue: {
         materials: signal(materials), status: signal({ zzz: 'test', wuwa: 'test', endfield: 'test' }),
+        zzzSource: signal({ version: '3.3', mode: 'live' }),
       },
     }] });
   });
@@ -36,6 +37,21 @@ describe('weapon catalog loading', () => {
       currentPromoted: false, targetPromoted: false,
     }, definition)).toEqual({ 'zzz:weapon-exp': 330, 'zzz:10': 7200 });
     expect(catalog.entries()[0].name).toBe('Engine');
+    expect(catalog.entries()[0].beta).toBeFalse();
+  });
+
+  it('loads W-Engine indexes and details from the selected character catalog version', async () => {
+    const fetchSpy = spyOn(window, 'fetch').and.callFake(async (url) =>
+      response(String(url).includes('/en/weapon/') ? detail : index));
+    const catalog = TestBed.inject(WeaponCatalog);
+    TestBed.inject(CatalogService).zzzSource.set({ version: '3.5.0+123', mode: 'beta' });
+    await catalog.load('zzz');
+    expect(catalog.entries()[0].beta).toBeTrue();
+    await catalog.loadDefinition(catalog.entries()[0]);
+    expect(fetchSpy.calls.allArgs().map(([url]) => String(url))).toEqual([
+      'https://static.nanoka.cc/zzz/3.5.0+123/weapon.json',
+      'https://static.nanoka.cc/zzz/3.5.0+123/en/weapon/12001.json',
+    ]);
   });
 
   it('does not restore a definition fetched before a catalog refresh', async () => {

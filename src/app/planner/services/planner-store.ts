@@ -19,6 +19,7 @@ export class PlannerStore {
   readonly inventory = computed(() => this.state().inventory);
   readonly stamina = computed(() => this.state().stamina);
   readonly staminaConfig = computed(() => this.state().staminaConfig);
+  readonly staminaChips = computed(() => this.state().staminaChips ?? {});
   readonly events = computed(() => this.state().events);
 
   constructor() {
@@ -104,6 +105,11 @@ export class PlannerStore {
   setStamina(game: GameId, current: number): void {
     const value: StaminaSettings = { current: Math.max(0, current || 0), updatedAt: new Date().toISOString() };
     this.state.update((s) => ({ ...s, stamina: { ...s.stamina, [game]: value } }));
+  }
+
+  setStaminaChips(game: GameId, chips: number[]): void {
+    const unique = [...new Set(chips.filter((n) => Number.isInteger(n) && n !== 0))].sort((a, b) => a - b);
+    this.state.update((s) => ({ ...s, staminaChips: { ...s.staminaChips, [game]: unique } }));
   }
 
   setStaminaConfig(config: Partial<Record<GameId, StaminaConfig>>): void {

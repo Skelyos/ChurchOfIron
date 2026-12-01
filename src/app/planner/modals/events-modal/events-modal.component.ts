@@ -7,6 +7,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { GAMES, GameId, PlannerEvent } from '../../models/planner.model';
+import { localEventInput, parseLocalEventInput } from '../../services/event-time';
 
 export interface EventsModalData {
   filter: Signal<GameId | 'all'>;
@@ -41,8 +42,8 @@ export class EventsModalComponent {
   private readonly eventDrafts: Partial<Record<GameId, EventDraft>> = {};
   eventDraft: EventDraft = this.data.event ? {
     ...this.data.event,
-    startsAt: new Date(this.data.event.startsAt).toISOString().slice(0, -1),
-    endsAt: new Date(this.data.event.endsAt).toISOString().slice(0, -1),
+    startsAt: localEventInput(this.data.event.startsAt),
+    endsAt: localEventInput(this.data.event.endsAt),
   } : this.emptyEventDraft();
 
   selectEventGame(game: GameId): void {
@@ -65,10 +66,13 @@ export class EventsModalComponent {
 
   saveEvent(): void {
     const draft = this.eventDraft;
-    const start = new Date(`${draft.startsAt}Z`);
-    const end = new Date(`${draft.endsAt}Z`);
+    const original = this.data.event?.id === draft.id ? this.data.event : undefined;
+    const start = original && draft.startsAt === localEventInput(original.startsAt)
+      ? new Date(original.startsAt) : parseLocalEventInput(draft.startsAt);
+    const end = original && draft.endsAt === localEventInput(original.endsAt)
+      ? new Date(original.endsAt) : parseLocalEventInput(draft.endsAt);
     this.eventMessage.set('');
-    if (!draft.name.trim() || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) ||
+    if (!draft.name.trim() || !start || !end || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) ||
         end.getTime() <= start.getTime()) {
       this.eventError.set('Enter a name and valid dates; the end must be after the start.');
       return;
@@ -87,10 +91,11 @@ export class EventsModalComponent {
     const visible = filter === 'all' || filter === draft.game;
     if (this.keepEventOpen()) {
       this.eventMessage.set(visible
-        ? 'Event saved. Close this dialog to view it on the planner.'
-        : 'Event saved. Close this dialog and change the planner game filter to view it.');
+        ? 'Event saved. Close this dialog and open the Events tab to view it.'
+        : 'Event saved. Close this dialog, open the Events tab and change the planner game filter to view it.');
     } else {
-      this.ref.close(visible ? 'Event saved.' : 'Event saved. Change the planner game filter to view it.');
+      this.ref.close(visible ? 'Event saved. View it on the Events tab.'
+        : 'Event saved. Open the Events tab and change the planner game filter to view it.');
     }
   }
 }

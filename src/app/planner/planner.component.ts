@@ -2,7 +2,7 @@ import { Component, computed, DestroyRef, effect, inject, signal } from '@angula
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
-import { GAMES, GameId, Goal, PlannerEvent, StaminaConfig, WeaponInstance } from './models/planner.model';
+import { AutomaticPlannerEvent, GAMES, GameId, Goal, PlannerEvent, StaminaConfig, WeaponInstance } from './models/planner.model';
 import { PlannerStore } from './services/planner-store';
 import { CatalogService } from './services/catalog-service';
 import { aggregateMaterialGroups } from './services/material-aggregation';
@@ -10,6 +10,7 @@ import { currentStamina, formatDuration, formatStaminaDuration, minutesUntil, st
 import { PlannerPanelComponent } from './components/planner-panel/planner-panel.component';
 import { PlannerGoalsComponent } from './components/planner-goals/planner-goals.component';
 import { PlannerEventsComponent } from './components/planner-events/planner-events.component';
+import { PlannerEventSummaryComponent } from './components/planner-event-summary/planner-event-summary.component';
 import { PlannerMaterialsComponent } from './components/planner-materials/planner-materials.component';
 import { MaterialGroup } from './components/planner-materials/planner-materials.model';
 import { PlannerStaminaComponent, StaminaDisplay } from './components/planner-stamina/planner-stamina.component';
@@ -21,24 +22,31 @@ import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
 import { ConfirmModalComponent, ConfirmModalData, ConfirmModalResult } from './modals/confirm-modal/confirm-modal.component';
 import { PlannerWeaponsComponent } from './components/planner-weapons/planner-weapons.component';
+import { ZzzDataMode } from './services/catalog-providers/catalog-provider';
+import { EventFeed } from './services/event-feed';
 
 const VIEW_KEY = 'planner-view-v1';
-const TABS = ['goals', 'weapons', 'materials'] as const;
+const TABS = ['materials', 'events', 'goals', 'weapons', 'settings'] as const;
 type PlannerTab = (typeof TABS)[number];
 
 interface PlannerView {
   filter: GameId | 'all';
   tab: PlannerTab;
   overviewOpen: boolean;
+  zzzDataMode: ZzzDataMode;
+  showEndedEvents: boolean;
 }
 
 function loadView(): PlannerView {
-  const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false };
+  const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false, zzzDataMode: 'live',
+    showEndedEvents: true };
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
     if (saved.filter === 'all' || GAMES.some((game) => game.id === saved.filter)) view.filter = saved.filter;
     if (TABS.includes(saved.tab)) view.tab = saved.tab;
     if (typeof saved.overviewOpen === 'boolean') view.overviewOpen = saved.overviewOpen;
+    if (saved.zzzDataMode === 'live' || saved.zzzDataMode === 'beta') view.zzzDataMode = saved.zzzDataMode;
+    if (typeof saved.showEndedEvents === 'boolean') view.showEndedEvents = saved.showEndedEvents;
   } catch { /* ignore unreadable preferences */ }
   return view;
 }
@@ -51,6 +59,7 @@ function loadView(): PlannerView {
     PlannerPanelComponent,
     PlannerGoalsComponent,
     PlannerEventsComponent,
+    PlannerEventSummaryComponent,
     PlannerMaterialsComponent,
     PlannerStaminaComponent,
     PlannerWeaponsComponent,
@@ -63,6 +72,7 @@ export class PlannerComponent {
   readonly store = inject(PlannerStore);
   readonly catalog = inject(CatalogService);
   readonly weaponCatalog = inject(WeaponCatalog);
+  readonly eventFeed = inject(EventFeed);
   private readonly dialog = inject(MatDialog);
   readonly games = GAMES;
   readonly entities = this.catalog.entities;
@@ -71,11 +81,13 @@ export class PlannerComponent {
   readonly filter = signal<GameId | 'all'>(this.savedView.filter);
   readonly activeTab = signal<PlannerTab>(this.savedView.tab);
   readonly overviewOpen = signal(this.savedView.overviewOpen);
-  readonly showWeaponDataInformation = signal(false);
+  readonly zzzDataMode = signal<ZzzDataMode>(this.savedView.zzzDataMode);
+  readonly showEndedEvents = signal(this.savedView.showEndedEvents);
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
   private eventDialogVersion = 0;
+  private readonly catalogGeneration: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
 
   readonly visibleGoals = computed(() =>
     this.store.goals().filter((g) => this.filter() === 'all' || g.game === this.filter()),
@@ -85,6 +97,18 @@ export class PlannerComponent {
 
   readonly visibleGames = computed(() =>
     this.games.filter((game) => this.filter() === 'all' || game.id === this.filter()));
+
+  readonly gameTitles = computed(() => {
+    const state = this.eventFeed.state();
+    const beta = this.zzzDataMode() === 'beta';
+    const source = this.catalog.zzzSource();
+    return new Map(this.games.map((game) => {
+      const version = game.id === 'zzz' && beta
+        ? source?.mode === 'beta' ? `${source.version} Beta` : 'Beta'
+        : state[game.id].version;
+      return [game.id, version ? `${game.name} (${version})` : game.name] as const;
+    }));
+  });
 
   readonly goalsByGame = computed(() => this.visibleGames().map((game) => ({
     game, goals: this.visibleGoals().filter((goal) => goal.game === game.id),
@@ -105,23 +129,41 @@ export class PlannerComponent {
 
   readonly totals = computed(() => this.store.requirementsFor(this.filter()));
 
-  readonly visibleEvents = computed(() => this.store.events()
-    .filter((event) => this.filter() === 'all' || event.game === this.filter())
-    .slice()
-    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)));
+  readonly filteredEvents = computed(() => [
+    ...this.store.events(),
+    ...this.games.flatMap((game) => this.eventFeed.state()[game.id].events),
+  ].filter((event) => this.filter() === 'all' || event.game === this.filter()));
 
-  readonly eventDisplays = computed(() => this.visibleEvents().map((event) => ({
-    event,
-    gameName: this.gameName(event.game),
-    countdown: this.eventCountdown(event),
-    start: this.eventDate(event.startsAt),
-    end: this.eventDate(event.endsAt),
+  readonly eventSummary = computed(() => {
+    const summary = { current: 0, upcoming: 0, ended: 0 };
+    for (const event of this.filteredEvents()) {
+      const order = this.eventOrder(event);
+      summary[order === 0 ? 'current' : order === 1 ? 'upcoming' : 'ended']++;
+    }
+    return summary;
+  });
+
+  readonly visibleEvents = computed(() => this.filteredEvents()
+    .filter((event) => this.showEndedEvents() || Date.parse(event.endsAt) > this.now().getTime())
+    .sort((a, b) => this.eventOrder(a) - this.eventOrder(b) || this.eventSortTime(a) - this.eventSortTime(b)));
+
+  readonly eventFeedError = computed(() => this.games.some((game) => this.eventFeed.state()[game.id].error));
+
+  readonly eventsByGame = computed(() => this.visibleGames().map((game) => ({
+    game,
+    events: this.visibleEvents().filter((event) => event.game === game.id).map((event) => ({
+      event,
+      countdown: this.eventCountdown(event),
+      start: this.eventDate(event.startsAt),
+      end: this.eventDate(event.endsAt),
+    })),
   })));
 
   readonly staminaDisplays = computed<StaminaDisplay[]>(() => this.visibleGames().map((game) => ({
       game,
       current: this.stamina(game.id), max: this.staminaMax(game.id),
       timeToReady: this.timeToReady(game.id),
+      chips: [...(this.store.staminaChips()[game.id] ?? [])].sort((a, b) => a - b),
     })));
 
   readonly unresolvedInventory = computed(() => Object.entries(this.store.inventory())
@@ -132,8 +174,21 @@ export class PlannerComponent {
     this.visibleWeapons(), this.weaponCatalog.definitions(),
   ));
 
+  /** Running events first, then upcoming, then ended. */
+  private eventOrder(event: PlannerEvent | AutomaticPlannerEvent): number {
+    const now = this.now().getTime();
+    if (Date.parse(event.endsAt) <= now) return 2;
+    return Date.parse(event.startsAt) <= now ? 0 : 1;
+  }
+
+  private eventSortTime(event: PlannerEvent | AutomaticPlannerEvent): number {
+    const order = this.eventOrder(event);
+    if (order === 0) return Date.parse(event.endsAt);
+    return order === 1 ? Date.parse(event.startsAt) : -Date.parse(event.endsAt);
+  }
+
   onTabKeydown(event: KeyboardEvent): void {
-    const tabs = ['goals', 'weapons', 'materials'] as const;
+    const tabs = TABS;
     const current = tabs.indexOf(this.activeTab());
     let next: number;
     switch (event.key) {
@@ -151,44 +206,62 @@ export class PlannerComponent {
 
   constructor() {
     effect(() => {
-      const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen() };
+      const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen(),
+        zzzDataMode: this.zzzDataMode(), showEndedEvents: this.showEndedEvents() };
       try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
     });
     const timer = setInterval(() => this.now.set(new Date()), 30000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     void this.loadCatalog();
+    for (const game of this.games) void this.eventFeed.load(game.id);
   }
 
   async loadCatalog(): Promise<void> {
     this.weaponError.set('');
-    await Promise.all(this.games.map(async (game) => {
-      await this.catalog.load(game.id);
-      const restoreGoals = this.store.goals().filter((item) => item.game === game.id).map(async (goal) => {
-        const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
-        if (entry) {
-          try {
-            await this.catalog.loadEntity(entry);
-          } catch (error) {
+    await Promise.all(this.games.map((game) => this.loadGame(game.id)));
+  }
+
+  setZzzDataMode(mode: ZzzDataMode): void {
+    if (mode === this.zzzDataMode()) return;
+    this.zzzDataMode.set(mode);
+    this.catalog.invalidate('zzz');
+    this.weaponCatalog.invalidate('zzz');
+    this.catalogError.set('');
+    this.weaponError.set('');
+    void this.loadGame('zzz');
+  }
+
+  private async loadGame(game: GameId): Promise<void> {
+    const generation = ++this.catalogGeneration[game];
+    if (game === 'zzz') this.weaponCatalog.invalidate(game);
+    await this.catalog.load(game, this.zzzDataMode());
+    if (generation !== this.catalogGeneration[game]) return;
+    const restoreGoals = this.store.goals().filter((item) => item.game === game).map(async (goal) => {
+      const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
+      if (entry) {
+        try {
+          await this.catalog.loadEntity(entry);
+        } catch (error) {
+          if (generation === this.catalogGeneration[game]) {
             this.catalogError.set(`Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
-      });
-      await this.weaponCatalog.load(game.id);
-      for (const weapon of this.store.weapons().filter((item) => item.game === game.id)) {
-        const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === weapon.game);
-        if (!entry) continue;
-        try {
-          await this.weaponCatalog.loadDefinition(entry);
-        } catch (error) {
+      }
+    });
+    await this.weaponCatalog.load(game);
+    if (generation !== this.catalogGeneration[game]) return;
+    for (const weapon of this.store.weapons().filter((item) => item.game === game)) {
+      const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === weapon.game);
+      if (!entry) continue;
+      try {
+        await this.weaponCatalog.loadDefinition(entry);
+      } catch (error) {
+        if (generation === this.catalogGeneration[game]) {
           this.weaponError.set(`Some weapon costs are unavailable: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      await Promise.all(restoreGoals);
-    }));
-  }
-
-  gameName(id: GameId): string {
-    return GAMES.find((g) => g.id === id)?.name ?? id;
+    }
+    await Promise.all(restoreGoals);
   }
 
   openCharacterDialog(goal?: Goal): void {
@@ -196,7 +269,6 @@ export class PlannerComponent {
       filter: this.filter,
       goal,
       entity: goal ? this.entities().get(goal.entityId) : undefined,
-      reloadCatalog: () => this.loadCatalog(),
       save: (id, entity, ranges, weapon, weaponId) => {
         if (weapon) this.store.saveWeapon(weapon);
         if (id) {
@@ -281,7 +353,7 @@ export class PlannerComponent {
   }
 
   openStaminaSettings(): void {
-    const data: StaminaSettingsModalData = { settings: structuredClone(this.store.staminaConfig()) };
+    const data: StaminaSettingsModalData = { settings: structuredClone(this.store.staminaConfig()), gameTitles: this.gameTitles };
     const ref = this.dialog.open<StaminaSettingsModalComponent, StaminaSettingsModalData, Record<GameId, StaminaConfig>>(
       StaminaSettingsModalComponent, {
         data, width: '760px', maxWidth: '95vw', maxHeight: '90vh', ariaLabel: 'Stamina settings',
@@ -305,13 +377,12 @@ export class PlannerComponent {
   }
 
   eventDate(value: string): string {
-    const formatted = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'short',
     }).format(new Date(value));
-    return `${formatted} UTC`;
   }
 
-  eventCountdown(event: PlannerEvent): string {
+  eventCountdown(event: PlannerEvent | AutomaticPlannerEvent): string {
     const now = this.now().getTime();
     const startsAt = Date.parse(event.startsAt);
     const endsAt = Date.parse(event.endsAt);

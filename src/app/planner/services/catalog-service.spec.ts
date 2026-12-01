@@ -2,9 +2,12 @@ import { TestBed } from '@angular/core/testing';
 import { CatalogService } from './catalog-service';
 
 describe('catalog service', () => {
-  it('loads the beta index, validates character material references, and reports fetch failures', async () => {
+  it('loads the selected dataset, validates character material references, and reports fetch failures', async () => {
     const fetchSpy = spyOn(window, 'fetch').and.callFake(async (url) => {
       const path = String(url);
+      if (path.endsWith('/manifest.json')) return new Response(JSON.stringify({
+        zzz: { live: '3.3', latest: '3.4.4+123' },
+      }));
       if (path.endsWith('/character.json')) return new Response(JSON.stringify({ '1011': { en: 'Anby' } }));
       if (path.endsWith('/en/item.json')) return new Response(JSON.stringify({
         '10': { name: 'Denny' }, '300001': { name: 'Trainee Investigator Log' },
@@ -19,11 +22,17 @@ describe('catalog service', () => {
       return new Response('', { status: 500 });
     });
     const service = TestBed.inject(CatalogService);
-    await service.load('zzz');
+    await service.load('zzz', 'beta');
     expect(service.entries()[0].beta).toBeTrue();
+    expect(service.status().zzz).toContain('3.4.4+123');
     const entity = await service.loadEntity(service.entries()[0]);
     expect(entity.paths.find((path) => path.id === 'promotion')?.steps[0].cost).toEqual({ 'zzz:10': 24000 });
     expect(service.entities().has('zzz:1011')).toBeTrue();
+    await service.load('zzz', 'live');
+    expect(service.entries()[0].beta).toBeFalse();
+    expect(service.zzzSource()).toEqual({ mode: 'live', version: '3.3' });
+    expect(fetchSpy.calls.allArgs().some(([url]) => String(url).includes('/zzz/3.3/character.json'))).toBeTrue();
+    await service.loadEntity(service.entries()[0]);
     fetchSpy.and.resolveTo(new Response('', { status: 503 }));
     await service.load('zzz');
     expect(service.status().zzz).toContain('503');
@@ -37,9 +46,56 @@ describe('catalog service', () => {
       level: { '1': { materials: { '999': 2 } } }, skill: {}, passive: { materials: {} },
     })));
     const service = TestBed.inject(CatalogService);
-    const entry = { id: 'zzz:1011', game: 'zzz' as const, name: 'Anby', attributes: [], beta: true };
+    const entry = { id: 'zzz:1011', game: 'zzz' as const, name: 'Anby', attributes: [], beta: true, sourceVersion: '3.3' };
     await expectAsync(service.loadEntity(entry)).toBeRejectedWithError('Missing material zzz:999');
     expect(service.entities().size).toBe(0);
+  });
+
+  it('rejects invalid manifest versions and prevents stale character requests from repopulating a switched catalog', async () => {
+    let finish!: (value: Response) => void;
+    spyOn(window, 'fetch').and.callFake((url) => {
+      const path = String(url);
+      if (path.endsWith('/manifest.json')) return Promise.resolve(new Response(JSON.stringify({
+        zzz: { live: '3.3', latest: '../invalid' },
+      })));
+      if (path.endsWith('/character.json')) return Promise.resolve(new Response(JSON.stringify({ '1011': { en: 'Anby' } })));
+      if (path.endsWith('/en/item.json')) return Promise.resolve(new Response(JSON.stringify({ '10': { name: 'Denny' } })));
+      return new Promise<Response>((resolve) => { finish = resolve; });
+    });
+    const service = TestBed.inject(CatalogService);
+    await service.load('zzz');
+    const pending = service.loadEntity(service.entries()[0]);
+    service.invalidate('zzz');
+    await service.load('zzz', 'beta');
+    expect(service.status().zzz).toContain('Invalid Nanoka beta version');
+    finish(new Response(JSON.stringify({ id: 1011, level_exp: [...Array(59).fill(100), 0],
+      level: {}, skill: {}, passive: { materials: {} }, element_type: {}, weapon_type: {} })));
+    await expectAsync(pending).toBeRejectedWithError('Character catalog changed; retry');
+    expect(service.entities().size).toBe(0);
+    expect(service.entries().length).toBe(0);
+  });
+
+  it('ignores a slower catalog response from the previously selected version', async () => {
+    let finish!: (value: Response) => void;
+    spyOn(window, 'fetch').and.callFake((url) => {
+      const path = String(url);
+      if (path.endsWith('/manifest.json')) return Promise.resolve(new Response(JSON.stringify({
+        zzz: { live: '3.3', latest: '3.5' },
+      })));
+      if (path.includes('/3.3/character.json')) return new Promise<Response>((resolve) => { finish = resolve; });
+      if (path.endsWith('/character.json')) return Promise.resolve(new Response(JSON.stringify({ '2': { en: 'Beta' } })));
+      return Promise.resolve(new Response(JSON.stringify({ '10': { name: 'Denny' } })));
+    });
+    const service = TestBed.inject(CatalogService);
+    const live = service.load('zzz', 'live');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    service.invalidate('zzz');
+    await service.load('zzz', 'beta');
+    finish(new Response(JSON.stringify({ '1': { en: 'Live' } })));
+    await live;
+    expect(service.entries().map((entry) => entry.name)).toEqual(['Beta']);
+    expect(service.zzzSource()).toEqual({ mode: 'beta', version: '3.5' });
+    expect(service.status().zzz).toContain('3.5');
   });
 
   it('loads Endfield promotions, rejects changed versions and retains stale data on refresh failure', async () => {

@@ -2,15 +2,39 @@
   @for (row of rows(); track row.game.id) {
     <div class="stamina-item">
         <div class="stamina-information">
-          <h3>{{ row.game.name }}</h3>
+          <h3>{{ gameTitles().get(row.game.id) ?? row.game.name }}</h3>
           <span> {{ row.game.staminaName }} full capacity in <strong>{{ row.timeToReady }}</strong></span>
         </div>
         <mat-form-field appearance="outline" class="compact-field">
           <mat-label>Current</mat-label>
-          <input matInput type="number" min="0" [max]="row.max" [ngModel]="row.current"
+          <input matInput type="number" min="0" [ngModel]="row.current"
             (ngModelChange)="currentChange.emit({ game: row.game.id, value: $event })" />
         </mat-form-field>
         <span>of {{ row.max }}</span>
+        <button mat-icon-button type="button" class="chip-cog" [attr.aria-label]="'Edit ' + row.game.name + ' chips'"
+          [attr.aria-pressed]="editing() === row.game.id" (click)="toggleEditing(row.game.id)">
+          <mat-icon>settings</mat-icon>
+        </button>
+        <div class="chip-row">
+          @for (chip of row.chips; track chip) {
+            <span class="stamina-chip">
+              <button type="button" class="chip-apply" (click)="applyChip(row, chip)"
+                [attr.aria-label]="(chip > 0 ? 'Add ' : 'Subtract ') + (chip > 0 ? chip : -chip)">
+                {{ chip > 0 ? '+' : '−' }}{{ chip > 0 ? chip : -chip }}
+              </button>
+              @if (editing() === row.game.id) {
+                <button type="button" class="chip-remove" (click)="removeChip(row, chip)"
+                  [attr.aria-label]="'Remove chip ' + chip">×</button>
+              }
+            </span>
+          }
+          @if (editing() === row.game.id) {
+            <input #chipInput class="chip-input" type="number" step="1" placeholder="e.g. -40"
+              [attr.aria-label]="'New chip amount for ' + row.game.name"
+              (keydown.enter)="addChip(row, chipInput)" />
+            <button mat-stroked-button type="button" (click)="addChip(row, chipInput)">Add chip</button>
+          }
+        </div>
     </div>
   }
 </div>

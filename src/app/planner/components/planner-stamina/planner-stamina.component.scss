@@ -5,6 +5,7 @@
 }
 
 .stamina-item {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -20,6 +21,50 @@
 
 .stamina-item > div:first-child {
   flex: 1 1 100%;
+}
+
+.chip-cog {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+.chip-row {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 160px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stamina-chip {
+  display: inline-flex;
+  border: 1px solid var(--mat-sys-outline, #948f99);
+  border-radius: 16px;
+  overflow: hidden;
+
+  button {
+    padding: 4px 10px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+  }
+}
+
+.chip-input {
+  width: 96px;
+  padding: 6px 8px;
+  border: 1px solid var(--mat-sys-outline, #948f99);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
 }
 
 .stamina-item h3,

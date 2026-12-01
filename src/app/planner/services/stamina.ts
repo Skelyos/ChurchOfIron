@@ -35,6 +35,8 @@ export function staminaRules(game: GameId, config?: StaminaConfig): StaminaRules
 
 export function currentStamina(rules: StaminaRules, settings: StaminaSettings | undefined, now: Date): number {
   if (!settings) return 0;
+  // Overcapped stamina is kept as-is and does not regenerate.
+  if (settings.current >= rules.max) return settings.current;
   const elapsedMs = Math.max(0, now.getTime() - new Date(settings.updatedAt).getTime());
   const regen = Math.floor(elapsedMs / (rules.minutesPerPoint * 60000));
   return Math.min(rules.max, settings.current + regen);

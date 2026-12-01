@@ -5,6 +5,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { isWeaponCompatible, WeaponDefinition, WeaponEntry } from '../../data/weapon-progression';
 import { GAMES, GameId, WeaponInstance } from '../../models/planner.model';
 import { CatalogService } from '../../services/catalog-service';
@@ -15,6 +16,7 @@ export interface WeaponModalData {
   game?: GameId;
   characterType?: string;
   restrictCompatibility: boolean;
+  showCompatibility?: boolean;
   instance?: WeaponInstance;
   allowSaved: boolean;
   selectionOnly?: boolean;
@@ -22,7 +24,8 @@ export interface WeaponModalData {
 
 @Component({
   selector: 'app-weapon-modal',
-  imports: [FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  imports: [FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule,
+    MatInputModule, MatSelectModule],
   templateUrl: './weapon-modal.component.html',
   styleUrls: ['../../planner-common.scss', '../modal-common.scss'],
 })

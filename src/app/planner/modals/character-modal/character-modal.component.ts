@@ -5,7 +5,6 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatIconModule } from '@angular/material/icon';
 import { CatalogEntry } from '../../data/catalog-common';
 import { CHARACTER_LEVEL_PATH } from '../../data/character-experience';
 import { isWeaponCompatible } from '../../data/weapon-progression';
@@ -39,13 +38,12 @@ export interface CharacterModalData {
   filter: Signal<GameId | 'all'>;
   goal?: Goal;
   entity?: PlannerEntity;
-  reloadCatalog: () => Promise<void>;
   save: (id: string | null, entity: PlannerEntity, ranges: Record<string, PathRange>, weapon: WeaponInstance | null, weaponId?: string) => void;
 }
 
 @Component({
   selector: 'app-character-modal',
-  imports: [FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatIconModule,
+  imports: [FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule,
     ProgressionRangeComponent],
   templateUrl: './character-modal.component.html',
   styleUrls: ['../../planner-common.scss', '../modal-common.scss', './character-modal.component.scss'],
@@ -76,7 +74,6 @@ export class CharacterModalComponent {
   readonly weaponDefinitionLoading = signal(false);
   private weaponLoadVersion = 0;
   readonly weaponInputError = computed(() => Object.values(this.weaponInputErrors()).find(Boolean) ?? '');
-  public showDataInformation = signal(false);
 
   readonly promotionLevels = computed(() => {
     const entity = this.selectedEntity();
@@ -170,7 +167,7 @@ export class CharacterModalComponent {
     const instance = this.weaponDraft() ?? this.weaponsForGoal();
     const data: WeaponModalData = {
       game: entity.game, characterType: entity.weaponType, restrictCompatibility: true, allowSaved: true,
-      selectionOnly: !edit,
+      showCompatibility: true, selectionOnly: !edit,
       ...(edit && instance ? { instance } : {}),
     };
     this.dialog.open<WeaponModalComponent, WeaponModalData, WeaponInstance>(WeaponModalComponent, {

@@ -1,4 +1,6 @@
-<h2 mat-dialog-title>{{ data.instance ? 'Edit weapon' : 'Choose weapon' }}</h2>
+<h2 mat-dialog-title class="dialog-title">
+  {{ data.instance ? 'Edit weapon' : 'Choose weapon' }}
+</h2>
 <mat-dialog-content>
   @if (draft(); as weapon) {
     <h3>{{ definition()?.name }}</h3>
@@ -29,14 +31,15 @@
     }
   } @else {
     @if (!data.game) {
-      <label for="weapon-game">Game</label>
-      <select id="weapon-game" [ngModel]="game()" (ngModelChange)="game.set($event)">
-        @for (item of games; track item.id) {
-          <option [value]="item.id">{{ item.name }}</option>
-        }
-      </select>
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Game</mat-label>
+        <mat-select [value]="game()" (selectionChange)="game.set($event.value)">
+          @for (item of games; track item.id) {
+            <mat-option [value]="item.id">{{ item.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
     }
-    <p>{{ catalog.status()[game()] }}</p>
     <mat-form-field appearance="outline" class="full-width">
       <mat-label>Search weapons</mat-label>
       <input matInput type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" />
@@ -47,7 +50,7 @@
         @for (weapon of saved(); track weapon.id) {
           @if (entryFor(weapon); as entry) {
             <button mat-stroked-button type="button" class="catalog-entry" [disabled]="loading()" (click)="selectSaved(weapon)">
-              <span><strong>{{ entry.name }}</strong><small>Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }} · {{ compatibility(entry) }}</small></span>
+              <span><strong>{{ entry.name }}</strong><small>Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}@if (data.showCompatibility) { · {{ compatibility(entry) }} }</small></span>
             </button>
           }
         } @empty {
@@ -59,7 +62,7 @@
     <div class="catalog-list">
       @for (entry of matches(); track entry.id) {
         <button mat-stroked-button type="button" class="catalog-entry" [disabled]="loading()" (click)="select(entry)">
-          <span><strong>{{ entry.name }}</strong><small>{{ compatibility(entry) }} @if (entry.beta) { · BETA }</small></span>
+          <span><strong>{{ entry.name }}</strong><small>@if (data.showCompatibility) { {{ compatibility(entry) }} }@if (data.showCompatibility && entry.beta) { · }@if (entry.beta) { BETA }</small></span>
         </button>
       } @empty {
         <p class="muted">No matching weapons.</p>

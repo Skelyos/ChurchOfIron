@@ -5,7 +5,7 @@ import { parseZzzWeapon, parseZzzWeaponEntries } from './zzz-catalog';
 
 describe('weapon catalog data', () => {
   it('parses W-Engine level zero and promotion costs', () => {
-    const [entry] = parseZzzWeaponEntries({ '12001': { en: 'Engine', type: 1 } });
+    const [entry] = parseZzzWeaponEntries({ '12001': { en: 'Engine', type: 1 } }, true);
     const weapon = parseZzzWeapon(entry, {
       id: 12001,
       level: Object.fromEntries(Array.from({ length: 60 }, (_, level) => [level, { exp: 30 }])),
@@ -18,7 +18,7 @@ describe('weapon catalog data', () => {
   });
 
   it('calculates the full Nanoka costs for Ode of Resurrected Wings', () => {
-    const [entry] = parseZzzWeaponEntries({ '14158': { en: 'Ode of Resurrected Wings', type: 3 } });
+    const [entry] = parseZzzWeaponEntries({ '14158': { en: 'Ode of Resurrected Wings', type: 3 } }, true);
     const exp = [
       50, 100, 150, 200, 300, 400, 500, 600, 750, 950,
       1200, 1290, 1380, 1465, 1555, 1640, 1735, 1825, 1910, 2000,

@@ -93,12 +93,20 @@ export interface PlannerEvent {
   source: 'manual';
 }
 
+export interface AutomaticPlannerEvent extends Omit<PlannerEvent, 'source'> {
+  source: 'starrailassistant';
+  category: 'activity' | 'banner';
+  coverUrl?: string;
+}
+
 export interface PlannerState {
   goals: Goal[];
   weapons?: WeaponInstance[];
   inventory: Inventory;
   stamina: Partial<Record<GameId, StaminaSettings>>;
   staminaConfig: Partial<Record<GameId, StaminaConfig>>;
+  /** Quick-adjust chip amounts per game; negative values subtract energy. */
+  staminaChips?: Partial<Record<GameId, number[]>>;
   events: PlannerEvent[];
 }
 

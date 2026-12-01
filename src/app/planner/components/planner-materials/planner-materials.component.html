@@ -26,7 +26,7 @@
   }
 }
 @for (group of displayGroups(); track group.game.id) {
-  <h3>{{ group.game.name }}</h3>
+  <h3>{{ gameTitles().get(group.game.id) ?? group.game.name }}</h3>
   @for (section of group.sections; track section.id) {
     <section class="material-section">
       <h4 class="material-section-heading">{{ section.label }}</h4>

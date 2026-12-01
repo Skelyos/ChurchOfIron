@@ -4,7 +4,7 @@
   <form id="stamina-settings-form" (ngSubmit)="save()">
     @for (game of games; track game.id) {
       <section class="game-settings">
-        <h3>{{ game.name }}</h3>
+        <h3>{{ data.gameTitles().get(game.id) }}</h3>
         <div class="settings-fields">
           <mat-form-field appearance="outline">
             <mat-label>{{ game.id === 'endfield' ? 'Authority Level' : 'Account level' }}</mat-label>

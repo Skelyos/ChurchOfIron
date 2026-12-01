@@ -7,6 +7,7 @@ export interface WeaponEntry {
   type?: string;
   rarity?: number;
   beta?: boolean;
+  sourceVersion?: string;
 }
 
 export interface WeaponPromotion {

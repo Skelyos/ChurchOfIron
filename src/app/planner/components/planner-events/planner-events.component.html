@@ -1,23 +1,36 @@
-@for (item of events(); track item.event.id) {
-  <mat-card appearance="outlined" class="detail-card event-card">
-    <mat-card-content>
-      <div class="event-card-heading">
-        <div>
-          <h3>{{ item.event.name }}</h3>
-          <p class="muted">{{ item.gameName }} · Manual</p>
+@for (group of groups(); track group.game.id) {
+  <h3>{{ gameTitles().get(group.game.id) ?? group.game.name }}</h3>
+  @for (item of group.events; track item.event.source + ':' + item.event.id) {
+    <mat-card appearance="outlined" class="detail-card event-card">
+      <mat-card-content>
+        <div class="event-card-heading">
+          <div>
+            <h4>{{ item.event.name }}</h4>
+            <p class="muted">{{ item.event.source === 'manual' ? 'Manual' : 'StarRailAssistant' }}@if (item.event.source === 'starrailassistant' && item.event.category === 'banner') { · Banner }</p>
+          </div>
+          <span class="event-countdown">{{ item.countdown }}</span>
         </div>
-        <span class="event-countdown">{{ item.countdown }}</span>
-      </div>
-      <p class="event-date">{{ item.start }} – {{ item.end }}</p>
-      @if (item.event.description) {
-        <p class="event-description">{{ item.event.description }}</p>
+        <div class="event-body">
+          <div class="event-details">
+            <p class="event-date">{{ item.start }} – {{ item.end }}</p>
+            @if (item.event.description) {
+              <p class="event-description">{{ item.event.description }}</p>
+            }
+          </div>
+          @if (coverFor(item.event); as cover) {
+            <img class="event-cover" [src]="cover" alt="" loading="lazy" referrerpolicy="no-referrer"
+              (error)="markCoverUnavailable(cover)" />
+          }
+        </div>
+      </mat-card-content>
+      @if (item.event.source === 'manual') {
+        <mat-card-actions align="end">
+          <button mat-button type="button" (click)="edit.emit(item.event)">Edit</button>
+          <button mat-button color="warn" type="button" (click)="remove.emit(item.event.id)">Delete</button>
+        </mat-card-actions>
       }
-    </mat-card-content>
-    <mat-card-actions align="end">
-      <button mat-button type="button" (click)="edit.emit(item.event)">Edit</button>
-      <button mat-button color="warn" type="button" (click)="remove.emit(item.event.id)">Delete</button>
-    </mat-card-actions>
-  </mat-card>
-} @empty {
-  <p class="empty-state">No events for this selection.</p>
+    </mat-card>
+  } @empty {
+    <p class="empty-state">No events for {{ group.game.name }}.</p>
+  }
 }

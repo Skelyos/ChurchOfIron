@@ -59,6 +59,10 @@ export class PlannerStorage {
           const game = GAMES.find((item) => item.id === id);
           return !game || !isStaminaConfig(game.id, value);
         }))) throw new Error('Invalid stamina settings');
+    if (data.staminaChips !== undefined && (!data.staminaChips || typeof data.staminaChips !== 'object' ||
+        Array.isArray(data.staminaChips) || Object.entries(data.staminaChips).some(([id, value]) =>
+          !GAMES.some((item) => item.id === id) || !Array.isArray(value) ||
+          !value.every((n) => Number.isInteger(n) && n !== 0)))) throw new Error('Invalid stamina chips');
     if (data.weapons !== undefined && (!Array.isArray(data.weapons) ||
         !data.weapons.every(isWeaponInstance) ||
         new Set(data.weapons.map((weapon: WeaponInstance) => weapon.id)).size !== data.weapons.length)) {
@@ -70,6 +74,7 @@ export class PlannerStorage {
       inventory: data.inventory && typeof data.inventory === 'object' ? data.inventory : {},
       stamina: data.stamina && typeof data.stamina === 'object' ? data.stamina : {},
       staminaConfig: data.staminaConfig ?? {},
+      ...(data.staminaChips === undefined ? {} : { staminaChips: data.staminaChips }),
       events: data.events ?? [],
     };
   }

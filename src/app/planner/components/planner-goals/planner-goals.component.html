@@ -1,5 +1,5 @@
 @for (group of groups(); track group.game.id) {
-  <h3>{{ group.game.name }}</h3>
+  <h3>{{ gameTitles().get(group.game.id) ?? group.game.name }}</h3>
   @for (goal of group.goals; track goal.id) {
     @if (entities().get(goal.entityId); as entity) {
       <details class="detail-card compact-entry goal-card">

@@ -31,6 +31,7 @@ export function materialTierBorderColor(material: Material | undefined): string 
 })
 export class PlannerMaterialsComponent {
   readonly groups = input.required<MaterialGroup[]>();
+  readonly gameTitles = input<ReadonlyMap<GameId, string>>(new Map());
   readonly materials = input.required<Map<string, Material>>();
   readonly inventory = input.required<Inventory>();
   readonly unresolvedInventory = input.required<[string, number][]>();

@@ -17,6 +17,8 @@ import { parseEndfieldLevelPath } from './data/endfield-catalog';
 import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
 import { WeaponDefinition, WeaponEntry } from './data/weapon-progression';
+import { EventFeed } from './services/event-feed';
+import { localEventInput } from './services/event-time';
 
 describe('planner dialogs', () => {
   const entry: CatalogEntry = { id: 'zzz:1', name: 'Test character', game: 'zzz', attributes: [], beta: true };
@@ -46,6 +48,8 @@ describe('planner dialogs', () => {
             id: 'zzz:1', game: 'zzz', name: 'Material', iconUrl: 'https://static.nanoka.cc/assets/zzz/IconCoin.webp',
           }]])),
           status: signal({ zzz: 'Test', wuwa: 'Test', endfield: 'Test' }), load: async () => {},
+          zzzSource: signal(null),
+          invalidate: () => {},
           loadEntity: async () => {
             entities.update((value) => new Map(value).set(entity.id, entity));
             return entity;
@@ -54,7 +58,15 @@ describe('planner dialogs', () => {
         { provide: WeaponCatalog, useValue: {
           entries: signal([weaponEntry]), definitions: signal(new Map([[weaponEntry.id, weaponDefinition]])),
           status: signal({ zzz: 'Test', wuwa: 'Test', endfield: 'Test' }),
-          load: async () => {}, loadDefinition: async () => weaponDefinition,
+          load: async () => {}, invalidate: () => {}, loadDefinition: async () => weaponDefinition,
+        } },
+        { provide: EventFeed, useValue: {
+          state: signal({
+            zzz: { events: [], version: null, loading: false, error: null, refreshedAt: null },
+            wuwa: { events: [], version: null, loading: false, error: null, refreshedAt: null },
+            endfield: { events: [], version: null, loading: false, error: null, refreshedAt: null },
+          }),
+          load: async () => {},
         } },
       ],
     }).compileComponents();
@@ -134,12 +146,25 @@ describe('planner dialogs', () => {
       id: 'saved-weapon', entityId: 'zzz:unknown', game: 'zzz', currentLevel: 0, targetLevel: 1,
       currentPromoted: false, targetPromoted: false,
     });
+
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs.map((tab) => tab.textContent?.trim()))
+      .toEqual(['Materials', 'Events', 'Goals', 'Weapons', 'Manage settings']);
     const goals = root.querySelector<HTMLButtonElement>('#goals-tab')!;
     const weapons = root.querySelector<HTMLButtonElement>('#weapons-tab')!;
+    const events = root.querySelector<HTMLButtonElement>('#events-tab')!;
     expect(goals.getAttribute('aria-selected')).toBe('true');
     expect(root.querySelector<HTMLElement>('#weapons-panel')?.hidden).toBeTrue();
+    expect(root.querySelector<HTMLElement>('#events-panel')?.hidden).toBeTrue();
+    expect(root.querySelector('details.overview app-planner-events')).toBeNull();
+    const overview = root.querySelector<HTMLDetailsElement>('details.overview')!;
+    overview.open = true;
+    const stamina = overview.querySelector<HTMLElement>('.stamina-card')!;
+    const container = overview.querySelector<HTMLElement>('.planner-overview')!;
+    expect(stamina.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(stamina.getBoundingClientRect().width).toBeCloseTo(container.clientWidth - 24, 0);
     const goalRows = root.querySelectorAll<HTMLDetailsElement>('app-planner-goals details');
     expect(goalRows.length).toBe(2);
     expect(goalRows[0].open).toBeFalse();
@@ -165,37 +190,249 @@ describe('planner dialogs', () => {
     expect(editWeapon).toHaveBeenCalledWith(component.store.weapons()[0]);
     expect(deleteWeapon).toHaveBeenCalledWith(component.store.weapons()[0]);
     expect(weapon.querySelector('.warning-icon')?.getAttribute('aria-label')).toContain('costs are omitted');
+    weapons.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    fixture.detectChanges();
+    goals.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    fixture.detectChanges();
+    expect(events.getAttribute('aria-selected')).toBe('true');
+    expect(root.querySelector<HTMLElement>('#events-panel')?.hidden).toBeFalse();
+    expect(root.querySelector<HTMLElement>('#weapons-panel')?.hidden).toBeTrue();
     fixture.destroy();
   });
 
-  it('toggles weapon data information and retries the data sources', () => {
+  it('switches ZZZ data mode and remembers it across visits', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    flushMicrotasks();
+    const component = fixture.componentInstance;
+    const load = spyOn(component.catalog, 'load').and.resolveTo();
+    const clearCharacters = spyOn(component.catalog, 'invalidate').and.callThrough();
+    const clearWeapons = spyOn(component.weaponCatalog, 'invalidate').and.callThrough();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('#settings-tab')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('#settings-tab')?.getAttribute('aria-selected')).toBe('true');
+    expect(component.zzzDataMode()).toBe('live');
+    clickText(root.querySelector('#settings-panel')!, 'Beta');
+    fixture.detectChanges();
+    flushMicrotasks();
+    expect(component.zzzDataMode()).toBe('beta');
+    expect(clearCharacters).toHaveBeenCalledWith('zzz');
+    expect(clearWeapons).toHaveBeenCalledWith('zzz');
+    expect(load).toHaveBeenCalledWith('zzz', 'beta');
+    fixture.destroy();
+    const second = TestBed.createComponent(PlannerComponent);
+    second.detectChanges();
+    flushMicrotasks();
+    expect(second.componentInstance.zzzDataMode()).toBe('beta');
+    expect(load).toHaveBeenCalledWith('zzz', 'beta');
+    second.destroy();
+  }));
+
+  it('shows character and weapon source statuses by game in settings and retries them', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
-    component.activeTab.set('weapons');
     component.filter.set('wuwa');
+    component.activeTab.set('settings');
+    component.catalog.status.set({
+      zzz: 'Loaded live dataset 3.3', wuwa: 'Loaded live Encore.moe data', endfield: 'Unable to load: HTTP 503',
+    });
+    component.weaponCatalog.status.set({
+      zzz: 'Loaded live W-Engine data 3.3', wuwa: 'Loaded weapon data', endfield: 'Weapon data unavailable: HTTP 503',
+    });
     fixture.detectChanges();
 
-    const panel = fixture.nativeElement.querySelector('#weapons-panel') as HTMLElement;
-    const toggle = panel.querySelector<HTMLButtonElement>('[aria-label="Toggle weapon data information"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(panel.textContent).not.toContain('Retry data sources');
-    expect(panel.textContent).not.toContain('Wuthering Waves: Test');
-
-    toggle.click();
-    fixture.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(panel.textContent).toContain('Wuthering Waves: Test');
-    expect(panel.textContent).not.toContain('Zenless Zone Zero: Test');
+    const root = fixture.nativeElement as HTMLElement;
+    const sections = root.querySelectorAll<HTMLElement>('#settings-panel section');
+    expect(sections.length).toBe(3);
+    expect(sections[0].textContent).toContain('Zenless Zone Zero');
+    expect(sections[0].textContent).toContain("Nanoka's live dataset");
+    expect(sections[0].textContent).toContain('Characters: Loaded live dataset 3.3');
+    expect(sections[0].textContent).toContain('W-Engines: Loaded live W-Engine data 3.3');
+    expect(sections[1].textContent).toContain('Wuthering Waves');
+    expect(sections[1].textContent).toContain('Encore.moe');
+    expect(sections[1].textContent).toContain('WutheringData');
+    expect(sections[1].textContent).toContain('Characters: Loaded live Encore.moe data');
+    expect(sections[1].textContent).toContain('Weapons: Loaded weapon data');
+    expect(sections[2].textContent).toContain('Arknights: Endfield');
+    expect(sections[2].textContent).toContain('Endfield Assets');
+    expect(sections[2].textContent).toContain('Outfitting costs are excluded pending verification');
+    expect(sections[2].textContent).toContain('Characters: Unable to load: HTTP 503');
+    expect(sections[2].textContent).toContain('Weapons: Weapon data unavailable: HTTP 503');
+    expect(root.querySelector('#weapons-panel')?.textContent).not.toContain('Loaded weapon data');
+    expect(root.querySelector('#weapons-panel [aria-label="Toggle weapon data information"]')).toBeNull();
     const retry = spyOn(component, 'loadCatalog');
-    clickText(panel, 'Retry data sources');
+    clickText(root.querySelector('#settings-panel')!, 'Retry data sources');
     expect(retry).toHaveBeenCalled();
-
-    toggle.click();
-    fixture.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(panel.textContent).not.toContain('Retry data sources');
     fixture.destroy();
   });
+
+  it('shows per-game event refresh status and filters read-only automatic and manual events', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    const feed = TestBed.inject(EventFeed);
+    const refresh = spyOn(feed, 'load').and.resolveTo();
+    component.now.set(new Date('2026-12-01T12:00:00Z'));
+    component.store.saveEvent({
+      id: 'manual', game: 'zzz', name: 'Manual ended', description: '',
+      startsAt: '2026-11-29T00:00:00Z', endsAt: '2026-11-30T00:00:00Z', source: 'manual',
+    });
+    feed.state.update((state) => ({
+      ...state,
+      zzz: { ...state.zzz, events: [{ id: 'auto', game: 'zzz', name: 'Automatic', description: '',
+        startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-02T00:00:00Z',
+        source: 'starrailassistant', category: 'activity' }], loading: false, error: 'HTTP 503',
+        refreshedAt: '2026-11-30T00:00:00Z' },
+      wuwa: { ...state.wuwa, loading: true },
+    }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const cards = root.querySelectorAll<HTMLElement>('.event-card');
+    expect(cards.length).toBe(2);
+    expect(cards[0].textContent).toContain('StarRailAssistant');
+    expect(cards[0].querySelectorAll('button').length).toBe(0);
+    expect(cards[1].textContent).toContain('Manual ended');
+    expect(cards[1].querySelectorAll('button').length).toBe(2);
+    expect(component.store.exportJson()).not.toContain('Automatic');
+    expect(root.querySelector('.events-card')?.textContent).toContain('Manage settings');
+    const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show ended events"]')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(component.visibleEvents().map((event) => event.name)).toEqual(['Automatic']);
+    expect(Array.from(root.querySelectorAll('app-planner-event-summary li'), (item) => item.textContent?.trim()))
+      .toEqual(['1 current', '0 upcoming', '1 ended']);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('planner-view-v1')!).showEndedEvents).toBeFalse();
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    expect(component.visibleEvents()).toEqual([]);
+    component.activeTab.set('settings');
+    fixture.detectChanges();
+    const sections = root.querySelectorAll<HTMLElement>('#settings-panel section');
+    expect(sections[0].textContent).toContain('Unable to refresh: HTTP 503');
+    expect(sections[0].textContent).toContain('previous results may be stale');
+    expect(sections[0].textContent).toContain(component.eventDate('2026-11-30T00:00:00Z'));
+    expect(sections[1].textContent).toContain('Loading...');
+    expect(sections[2].textContent).toContain('Never');
+    sections[0].querySelector<HTMLButtonElement>('[aria-label="Refresh Zenless Zone Zero events"]')!.click();
+    expect(refresh).toHaveBeenCalledWith('zzz');
+    fixture.destroy();
+    const reopened = TestBed.createComponent(PlannerComponent);
+    expect(reopened.componentInstance.showEndedEvents()).toBeFalse();
+    reopened.destroy();
+  });
+
+  it('orders events by running (ending soonest), upcoming (starting soonest), then ended', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    const event = (id: string, startsAt: string, endsAt: string) => component.store.saveEvent({
+      id, game: 'zzz', name: id, description: '', startsAt, endsAt, source: 'manual',
+    });
+    event('upcoming-late', '2026-12-15T00:00:00Z', '2026-12-16T00:00:00Z');
+    event('ended-old', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z');
+    event('running-late', '2026-12-01T00:00:00Z', '2026-12-20T00:00:00Z');
+    event('upcoming-soon', '2026-12-11T00:00:00Z', '2026-12-30T00:00:00Z');
+    event('ended-recent', '2026-12-01T00:00:00Z', '2026-12-09T00:00:00Z');
+    event('running-soon', '2026-12-09T00:00:00Z', '2026-12-12T00:00:00Z');
+    expect(component.visibleEvents().map((item) => item.name)).toEqual([
+      'running-soon', 'running-late', 'upcoming-soon', 'upcoming-late', 'ended-recent', 'ended-old',
+    ]);
+    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2 });
+    component.showEndedEvents.set(false);
+    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2 });
+    component.filter.set('wuwa');
+    expect(component.eventSummary()).toEqual({ current: 0, upcoming: 0, ended: 0 });
+    fixture.destroy();
+  });
+
+  it('groups events by game and follows the game filter', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.store.saveEvent({
+      id: 'zzz-event', game: 'zzz', name: 'ZZZ event', description: '',
+      startsAt: '2026-12-02T00:00:00Z', endsAt: '2026-12-03T00:00:00Z', source: 'manual',
+    });
+    component.eventFeed.state.update((state) => ({
+      ...state,
+      wuwa: { ...state.wuwa, events: [{
+        id: 'wuwa-event', game: 'wuwa', name: 'WuWa event', description: '',
+        startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-03T00:00:00Z',
+        source: 'starrailassistant', category: 'activity', coverUrl: 'https://example.com/wuwa.png',
+      }] },
+    }));
+    component.activeTab.set('events');
+    fixture.detectChanges();
+    const events = fixture.nativeElement.querySelector('app-planner-events') as HTMLElement;
+    const cover = events.querySelector<HTMLImageElement>('.event-cover')!;
+    expect(cover.getAttribute('src')).toBe('https://example.com/wuwa.png');
+    expect(events.querySelectorAll('.event-cover').length).toBe(1);
+    cover.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(events.querySelector('.event-cover')).toBeNull();
+    let headings = Array.from(events.querySelectorAll('h3'));
+    expect(headings.map((heading) => heading.textContent?.trim()))
+      .toEqual(['Zenless Zone Zero', 'Wuthering Waves', 'Arknights: Endfield']);
+    expect(headings[0].nextElementSibling?.textContent).toContain('ZZZ event');
+    expect(headings[1].nextElementSibling?.textContent).toContain('WuWa event');
+    expect(headings[2].nextElementSibling?.textContent).toContain('No events for Arknights: Endfield');
+
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    headings = Array.from(events.querySelectorAll('h3'));
+    expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Wuthering Waves']);
+    expect(events.textContent).toContain('WuWa event');
+    expect(events.textContent).not.toContain('ZZZ event');
+    fixture.destroy();
+  });
+
+  it('updates game section headings with feed versions and the selected ZZZ Beta version', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    component.store.addGoal(entity, { promotion: { current: 0, target: 1 } });
+    component.eventFeed.state.update((state) => ({
+      ...state,
+      zzz: { ...state.zzz, version: '3.3' },
+      wuwa: { ...state.wuwa, version: '3.8' },
+      endfield: { ...state.endfield, version: '1.7' },
+    }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const headings = (selector: string) =>
+      Array.from(root.querySelectorAll<HTMLElement>(`${selector} h3`), (heading) => heading.textContent?.trim());
+    const expected = ['Zenless Zone Zero (3.3)', 'Wuthering Waves (3.8)', 'Arknights: Endfield (1.7)'];
+    expect(headings('app-planner-events')).toEqual(expected);
+    expect(headings('app-planner-goals')).toEqual(expected);
+    expect(headings('app-planner-weapons')).toEqual(expected);
+    expect(headings('app-planner-stamina')).toEqual(expected);
+    expect(headings('#settings-panel section')).toEqual(expected);
+    expect(headings('app-planner-materials')).toEqual([expected[0]]);
+
+    component.catalog.zzzSource.set({ mode: 'live', version: '3.3' });
+    component.setZzzDataMode('beta');
+    fixture.detectChanges();
+    expect(headings('app-planner-events')[0]).toBe('Zenless Zone Zero (Beta)');
+    component.catalog.zzzSource.set({ mode: 'beta', version: '3.5' });
+    fixture.detectChanges();
+    for (const selector of ['app-planner-events', 'app-planner-goals', 'app-planner-weapons',
+      'app-planner-stamina', 'app-planner-materials', '#settings-panel section']) {
+      expect(headings(selector)[0]).toBe('Zenless Zone Zero (3.5 Beta)');
+    }
+
+    component.openStaminaSettings();
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.querySelector('h3')?.textContent?.trim()).toBe('Zenless Zone Zero (3.5 Beta)');
+    component.setZzzDataMode('live');
+    fixture.detectChanges();
+    expect(headings('app-planner-events')[0]).toBe(expected[0]);
+    expect(overlay.querySelector('h3')?.textContent?.trim()).toBe(expected[0]);
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    expect(headings('app-planner-events')).toEqual([expected[1]]);
+    fixture.destroy();
+  }));
 
   it('groups saved weapons by game and follows the game filter', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -315,11 +552,53 @@ describe('planner dialogs', () => {
     }
   }));
 
-  it('remembers the game filter, selected tab and Events & stamina state', () => {
+  it('uses a Material game selector without showing source statuses in the weapon picker', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    TestBed.inject(WeaponCatalog).status.update((status) => ({
+      ...status, zzz: 'Loaded beta W-Engine data',
+    }));
+    clickText(fixture.nativeElement, 'Add weapon');
+    flushMicrotasks();
+    tick(500);
+    fixture.detectChanges();
+
+    expect(overlay.querySelector('mat-select')).not.toBeNull();
+    expect(overlay.querySelector('#weapon-game')).toBeNull();
+    expect(overlay.textContent).not.toContain('Loaded beta W-Engine data');
+    expect(overlay.textContent).not.toContain('Compatibility unknown');
+
+    expect(overlay.querySelector('[aria-label="Toggle weapon data information"]')).toBeNull();
+    selectEventGame('Wuthering Waves');
+    expect(weaponModal().game()).toBe('wuwa');
+    fixture.destroy();
+  }));
+
+  it('does not show data information or source statuses in the character picker', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    TestBed.inject(CatalogService).status.set({
+      zzz: 'Loaded live dataset 3.3', wuwa: 'Loaded live Encore.moe data', endfield: 'Unable to load: HTTP 503',
+    });
+    clickText(fixture.nativeElement, 'Add character');
+    flushMicrotasks();
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.querySelector('[aria-label="Toggle Data Information"]')).toBeNull();
+    expect(overlay.textContent).not.toContain('Character and weapon data from Encore.moe');
+    expect(overlay.textContent).not.toContain('Outfitting costs are excluded pending verification');
+    expect(overlay.textContent).not.toContain('Loaded live dataset 3.3');
+    expect(overlay.textContent).not.toContain('Loaded live Encore.moe data');
+    expect(overlay.textContent).not.toContain('Unable to load: HTTP 503');
+    expect(overlay.textContent).not.toContain('Retry data sources');
+    fixture.destroy();
+  }));
+
+  it('remembers the game filter, Events tab and Stamina state', () => {
     const first = TestBed.createComponent(PlannerComponent);
     first.detectChanges();
     first.componentInstance.filter.set('wuwa');
-    first.componentInstance.activeTab.set('materials');
+    first.componentInstance.activeTab.set('events');
     first.componentInstance.overviewOpen.set(true);
     first.detectChanges();
     first.destroy();
@@ -327,7 +606,8 @@ describe('planner dialogs', () => {
     const second = TestBed.createComponent(PlannerComponent);
     second.detectChanges();
     expect(second.componentInstance.filter()).toBe('wuwa');
-    expect(second.componentInstance.activeTab()).toBe('materials');
+    expect(second.componentInstance.activeTab()).toBe('events');
+    expect(second.nativeElement.querySelector('#events-panel').hidden).toBeFalse();
     expect(second.nativeElement.querySelector('details.overview').open).toBeTrue();
     second.destroy();
   });
@@ -343,6 +623,8 @@ describe('planner dialogs', () => {
     characterModal().chooseWeapon();
     flushMicrotasks();
     expect(weaponModal().compatibility(weaponEntry)).toBe('Compatibility unknown');
+    fixture.detectChanges();
+    expect(overlay.textContent).toContain('Compatibility unknown');
     weaponModal().select(weaponEntry);
     flushMicrotasks();
     expect(component.store.weapons()).toEqual([]);
@@ -881,7 +1163,7 @@ describe('planner dialogs', () => {
     fixture.destroy();
   }));
 
-  it('saves UTC times and displays filtered events on the planner with edit and delete controls', fakeAsync(() => {
+  it('saves local times as UTC and displays filtered events with edit and delete controls', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
     component.filter.set('wuwa');
@@ -906,8 +1188,8 @@ describe('planner dialogs', () => {
     clickText(overlay, 'Add event');
     const event = component.store.events()[0];
     expect(event.name).toBe('Event');
-    expect(event.startsAt).toBe('2026-07-19T10:00:00.000Z');
-    expect(event.endsAt).toBe('2026-07-20T10:00:00.000Z');
+    expect(event.startsAt).toBe(new Date('2026-07-19T10:00').toISOString());
+    expect(event.endsAt).toBe(new Date('2026-07-20T10:00').toISOString());
     fixture.detectChanges();
     expect(overlay.querySelector('.event-card')).toBeNull();
     expect(overlay.textContent).toContain('Event saved.');
@@ -916,7 +1198,7 @@ describe('planner dialogs', () => {
     fixture.detectChanges();
     const eventCard: HTMLElement = fixture.nativeElement.querySelector('.event-card');
     expect(eventCard.textContent).toContain('Event');
-    expect(eventCard.textContent).toContain('UTC');
+    expect(eventCard.textContent).toContain(component.eventDate(event.startsAt));
     clickText(eventCard, 'Edit');
     tick(500);
     fixture.detectChanges();
@@ -1072,7 +1354,7 @@ describe('planner dialogs', () => {
     fixture.destroy();
   }));
 
-  it('preserves existing event instants and converts them to UTC when editing', fakeAsync(() => {
+  it('preserves existing event instants and displays them locally when editing', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
     component.store.saveEvent({
@@ -1084,9 +1366,9 @@ describe('planner dialogs', () => {
     clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
     tick(500);
     fixture.detectChanges();
-    expect(eventsModal().eventDraft.startsAt).toBe('2026-07-19T10:15:01.250');
-    expect(eventsModal().eventDraft.endsAt).toBe('2026-07-19T11:15:01.250');
-    expect(overlay.textContent).toContain('UTC');
+    expect(eventsModal().eventDraft.startsAt).toBe(localEventInput('2026-07-19T10:15:01.250Z'));
+    expect(eventsModal().eventDraft.endsAt).toBe(localEventInput('2026-07-19T11:15:01.250Z'));
+    expect(overlay.textContent).toContain('local time');
     eventsModal().saveEvent();
     expect(component.store.events()[0].startsAt).toBe('2026-07-19T10:15:01.250Z');
     expect(component.store.events()[0].endsAt).toBe('2026-07-19T11:15:01.250Z');

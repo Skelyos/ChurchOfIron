@@ -23,10 +23,10 @@ function zzzMaterialFamily(name: string, id: string): string {
   return seal ? `${ZZZ_PROMOTION_SEAL_FAMILIES[Number(seal[1]) - 1]} certification seal` : materialFamily(name, id);
 }
 
-export function parseZzzIndex(value: unknown): CatalogEntry[] {
+export function parseZzzIndex(value: unknown, beta: boolean): CatalogEntry[] {
   return Object.entries(object(value)).map(([id, raw]) => {
     const item = object(raw);
-    return { id: `zzz:${numericId(id)}`, game: 'zzz', name: text(item['en']), attributes: [], beta: true };
+    return { id: `zzz:${numericId(id)}`, game: 'zzz', name: text(item['en']), attributes: [], beta };
   });
 }
 
@@ -111,12 +111,12 @@ function addWeaponCost(cost: MaterialCost, id: string, value: unknown): void {
   if (count) cost[id] = (cost[id] ?? 0) + count;
 }
 
-export function parseZzzWeaponEntries(value: unknown): WeaponEntry[] {
+export function parseZzzWeaponEntries(value: unknown, beta: boolean): WeaponEntry[] {
   return Object.entries(object(value)).map(([id, raw]) => {
     const item = object(raw);
     return {
       id: `zzz:weapon:${numericId(id)}`, game: 'zzz', name: text(item['en']),
-      type: String(weaponAmount(item['type'])), beta: true,
+      type: String(weaponAmount(item['type'])), beta,
     };
   });
 }

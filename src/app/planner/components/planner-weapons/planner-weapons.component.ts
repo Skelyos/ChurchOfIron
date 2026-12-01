@@ -3,7 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { isWeaponCompatible, WeaponDefinition, WeaponEntry } from '../../data/weapon-progression';
-import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
+import { GAMES, GameId, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
 
 export interface WeaponGroup {
   game: (typeof GAMES)[number];
@@ -18,6 +18,7 @@ export interface WeaponGroup {
 })
 export class PlannerWeaponsComponent {
   readonly groups = input.required<WeaponGroup[]>();
+  readonly gameTitles = input<ReadonlyMap<GameId, string>>(new Map());
   readonly entries = input.required<WeaponEntry[]>();
   readonly definitions = input.required<Map<string, WeaponDefinition>>();
   readonly goals = input.required<Goal[]>();

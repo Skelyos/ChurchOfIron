@@ -1,10 +1,5 @@
 <h2 mat-dialog-title class="dialog-title">
-  <div class="dialog-title-content">
-    <span>{{ editingGoalId() ? 'Edit character build' : 'Add character' }}</span>
-    <button mat-icon-button type="button" aria-label="Toggle Data Information" (click)="showDataInformation.set(!showDataInformation())">
-      <mat-icon>info</mat-icon>
-    </button>
-  </div>
+  <span>{{ editingGoalId() ? 'Edit character build' : 'Add character' }}</span>
   <mat-checkbox [checked]="keepCharacterOpen()" (change)="keepCharacterOpen.set($event.checked)">Keep open</mat-checkbox>
 </h2>
 <mat-dialog-content>
@@ -131,19 +126,6 @@
       }
     </section>
   } @else {
-    @if (showDataInformation()) {
-      <div class="notice-list">
-        <p>Character and weapon data from Encore.moe, Nanoka and Endfield Assets.</p>
-        <p>ZZZ data uses a beta dataset: all ZZZ characters and costs may change, including released characters.</p>
-        <p>Endfield supports character level, promotion, combat skills, talents, attributes and base skills. Outfitting costs are excluded pending verification; release status is unverified.</p>
-      </div>
-      <div class="source-status">
-        <span>ZZZ: {{ catalog.status().zzz }}</span>
-        <span>WuWa: {{ catalog.status().wuwa }}</span>
-        <span>Endfield: {{ catalog.status().endfield }}</span>
-        <button mat-button type="button" (click)="data.reloadCatalog()">Retry data sources</button>
-      </div>
-    }
     <mat-form-field appearance="outline" class="full-width">
       <mat-label>Search characters</mat-label>
       <input matInput type="search" placeholder="Search by name" [ngModel]="search()" (ngModelChange)="search.set($event)" />

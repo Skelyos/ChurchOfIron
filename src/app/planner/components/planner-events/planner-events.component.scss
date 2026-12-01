@@ -10,13 +10,13 @@
   gap: 16px;
 }
 
-.event-card-heading h3,
+.event-card-heading h4,
 .event-card-heading p,
 .event-date {
   margin: 0;
 }
 
-.event-card-heading h3 {
+.event-card-heading h4 {
   font-size: 1rem;
   font-weight: 650;
 }
@@ -36,6 +36,28 @@
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.event-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.event-details {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.event-cover {
+  flex: 0 0 auto;
+  width: auto;
+  height: auto;
+  max-width: 112px;
+  max-height: 64px;
+  border-radius: 6px;
+  object-fit: contain;
 }
 
 .event-date {

@@ -40,7 +40,7 @@ describe('community catalog adapters', () => {
   });
 
   it('maps ZZZ promotion, skills and core costs and marks the beta dataset', () => {
-    const [entry] = parseZzzIndex({ '1011': { en: 'Anby' } });
+    const [entry] = parseZzzIndex({ '1011': { en: 'Anby' } }, true);
     const materials = parseZzzMaterials({
       '10': { name: 'Denny', rank: 2, icon: 'Assets/NapResources/ItemIcon/UnPacker/IconCoin.png' },
       '123': { name: 'Chip' }, '999': { name: '' },

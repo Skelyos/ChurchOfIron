@@ -7,6 +7,7 @@ export interface CatalogEntry {
   attributes: string[];
   beta: boolean;
   weaponType?: string;
+  sourceVersion?: string;
 }
 
 type JsonObject = Record<string, unknown>;

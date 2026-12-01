@@ -7,7 +7,7 @@ import { WeaponDefinition, WeaponEntry } from '../data/weapon-progression';
 import { GameId } from '../models/planner.model';
 import { CatalogService } from './catalog-service';
 
-const ZZZ_BASE = 'https://static.nanoka.cc/zzz/3.4.4+20539349';
+const ZZZ_BASE = 'https://static.nanoka.cc/zzz';
 const WUWA_BASE = 'https://api-v2.encore.moe/api/en';
 const WUWA_LEVELS = 'https://raw.githubusercontent.com/Dimbreath/WutheringData/4bd1594354e73542371415addd81f2b80f278d3a/ConfigDB/WeaponLevel.json';
 const ENDFIELD_BASE = 'https://endfield-assets.fffdan.com';
@@ -23,6 +23,13 @@ export class WeaponCatalog {
   private readonly pending = new Map<string, { generation: number; task: Promise<WeaponDefinition> }>();
   private readonly generation: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
 
+  invalidate(game: GameId): void {
+    this.generation[game]++;
+    this.entries.update((existing) => existing.filter((entry) => entry.game !== game));
+    this.definitions.update((existing) => new Map([...existing].filter(([, item]) => item.game !== game)));
+    this.status.update((status) => ({ ...status, [game]: 'Not loaded' }));
+  }
+
   async load(game: GameId): Promise<void> {
     const generation = ++this.generation[game];
     this.status.update((status) => ({ ...status, [game]: 'Loading...' }));
@@ -33,7 +40,10 @@ export class WeaponCatalog {
     try {
       let entries: WeaponEntry[];
       if (game === 'zzz') {
-        entries = parseZzzWeaponEntries(await this.json(`${ZZZ_BASE}/weapon.json`));
+        const source = this.catalog.zzzSource();
+        if (!source) throw new Error('ZZZ character catalog unavailable; retry data sources');
+        entries = parseZzzWeaponEntries(await this.json(`${ZZZ_BASE}/${source.version}/weapon.json`), source.mode === 'beta')
+          .map((entry) => ({ ...entry, sourceVersion: source.version }));
       } else if (game === 'wuwa') {
         const [index, levels] = await Promise.all([this.json(`${WUWA_BASE}/weapon`), this.json(WUWA_LEVELS)]);
         entries = parseWuwaWeaponEntries(index);
@@ -57,7 +67,9 @@ export class WeaponCatalog {
       if (generation !== this.generation[game]) return;
       if (!entries.length) throw new Error('Empty weapon catalog');
       this.entries.update((existing) => [...existing.filter((entry) => entry.game !== game), ...entries]);
-      this.status.update((status) => ({ ...status, [game]: game === 'zzz' ? 'Loaded beta W-Engine data' : 'Loaded weapon data' }));
+      const source = game === 'zzz' ? this.catalog.zzzSource() : null;
+      this.status.update((status) => ({ ...status, [game]: source
+        ? `Loaded ${source.mode} W-Engine data ${source.version}` : 'Loaded weapon data' }));
     } catch (error) {
       if (generation !== this.generation[game]) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -85,7 +97,10 @@ export class WeaponCatalog {
     const id = entry.id.split(':').pop() ?? '';
     if (entry.game === 'zzz') {
       if (!/^\d+$/.test(id)) throw new Error('Invalid W-Engine ID');
-      definition = parseZzzWeapon(entry, await this.json(`${ZZZ_BASE}/en/weapon/${id}.json`));
+      if (!entry.sourceVersion || !/^\d+(?:\.\d+)*(?:\+\d+)?$/.test(entry.sourceVersion)) {
+        throw new Error('Missing ZZZ source version; reload weapon catalog');
+      }
+      definition = parseZzzWeapon(entry, await this.json(`${ZZZ_BASE}/${entry.sourceVersion}/en/weapon/${id}.json`));
     } else if (entry.game === 'wuwa') {
       if (!/^\d+$/.test(id) || !this.wuwaLevels) throw new Error('Weapon data unavailable; reload catalog');
       definition = parseWuwaWeapon(entry, await this.json(`${WUWA_BASE}/weapon/${id}`), this.wuwaLevels);
