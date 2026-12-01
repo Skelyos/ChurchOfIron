@@ -84,7 +84,9 @@ describe('catalog service', () => {
       if (path === '/table/CharLevelUpTable/all') return new Response(JSON.stringify(
         Object.fromEntries(Array.from({ length: 89 }, (_, i) => [String(i + 1), { exp: 100, gold: 0 }]))));
       if (path === `/table/CharGrowthTable/${charId}`) {
-        return new Response(JSON.stringify({ charId, charBreakCostMap: nodes, skillGroupMap, skillLevelUp }));
+        return new Response(JSON.stringify({ charId, charBreakCostMap: nodes, skillGroupMap, skillLevelUp,
+          talentNodeMap: { attr: { nodeId: 'attr', nodeType: 3, attributeNodeInfo: { breakStage: 1 },
+            requiredItem: [{ id: 'item_gold', count: 1000 }] } } }));
       }
       return new Response('', { status: 404 });
     });

@@ -43,6 +43,7 @@ describe('planner calc', () => {
       paths: [
         { id: 'promotion', label: 'Promotion', steps: [{ label: 'Promotion 1', cost: { promotion: 2 } }] },
         { id: 'ability:unit_NormalSkill', label: 'Battle Skill', steps: [{ label: 'Level 2', cost: { skill: 3 } }] },
+        { id: 'matrix:talent:0', label: 'Talent', steps: [{ label: 'Rank 1', cost: { talent: 7 } }] },
       ],
     };
     const legacy: Goal = {

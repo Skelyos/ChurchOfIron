@@ -81,11 +81,18 @@
   </div>
   <div role="tabpanel" id="weapons-panel" aria-labelledby="weapons-tab" [hidden]="activeTab() !== 'weapons'">
     <app-planner-panel heading="Weapons" subtitle="Saved weapon instances, including unattached copies.">
-      @for (game of visibleGames(); track game.id) {
-        <p>{{ game.name }}: {{ weaponCatalog.status()[game.id] }}</p>
+      <button panel-actions mat-icon-button type="button" aria-label="Toggle weapon data information"
+        [attr.aria-expanded]="showWeaponDataInformation()"
+        (click)="showWeaponDataInformation.set(!showWeaponDataInformation())">
+        <mat-icon>info</mat-icon>
+      </button>
+      @if (showWeaponDataInformation()) {
+        @for (game of visibleGames(); track game.id) {
+          <p>{{ game.name }}: {{ weaponCatalog.status()[game.id] }}</p>
+        }
+        <button mat-button type="button" (click)="loadCatalog()">Retry data sources</button>
       }
-      <button mat-button type="button" (click)="loadCatalog()">Retry data sources</button>
-      <app-planner-weapons [weapons]="visibleWeapons()" [entries]="weaponCatalog.entries()"
+      <app-planner-weapons [groups]="weaponsByGame()" [entries]="weaponCatalog.entries()"
         [definitions]="weaponCatalog.definitions()" [goals]="store.goals()" [entities]="entities()"
         (edit)="openWeaponDialog($event)" (remove)="deleteWeapon($event)" />
     </app-planner-panel>

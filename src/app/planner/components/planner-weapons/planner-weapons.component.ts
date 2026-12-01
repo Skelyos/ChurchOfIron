@@ -5,6 +5,11 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { isWeaponCompatible, WeaponDefinition, WeaponEntry } from '../../data/weapon-progression';
 import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
 
+export interface WeaponGroup {
+  game: (typeof GAMES)[number];
+  weapons: WeaponInstance[];
+}
+
 @Component({
   selector: 'app-planner-weapons',
   imports: [MatButtonModule, MatIconModule, MatTooltipModule],
@@ -12,7 +17,7 @@ import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner
   styleUrls: ['../../planner-common.scss'],
 })
 export class PlannerWeaponsComponent {
-  readonly weapons = input.required<WeaponInstance[]>();
+  readonly groups = input.required<WeaponGroup[]>();
   readonly entries = input.required<WeaponEntry[]>();
   readonly definitions = input.required<Map<string, WeaponDefinition>>();
   readonly goals = input.required<Goal[]>();
@@ -22,10 +27,6 @@ export class PlannerWeaponsComponent {
 
   name(weapon: WeaponInstance): string {
     return this.entries().find((entry) => entry.id === weapon.entityId)?.name ?? weapon.entityId;
-  }
-
-  gameName(weapon: WeaponInstance): string {
-    return GAMES.find((game) => game.id === weapon.game)?.name ?? weapon.game;
   }
 
   attachments(weapon: WeaponInstance): string[] {

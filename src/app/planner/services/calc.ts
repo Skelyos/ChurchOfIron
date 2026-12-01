@@ -3,6 +3,7 @@ import { CHARACTER_LEVEL_PATH } from '../data/character-experience';
 
 export function pathPosition(path: UpgradePath, position: number): string {
   if (path.levelBased) return `Level ${position + 1}`;
+  if (path.rankBased) return `Rank ${position + (path.initialRank ?? 0)}`;
   return position === 0 ? 'start' : path.steps[position - 1]?.label ?? 'unavailable';
 }
 
@@ -12,7 +13,8 @@ export function isGoalCompatible(goal: Goal, entity: PlannerEntity): boolean {
   const ranges = Object.entries(goal.ranges);
   const hasRequiredRanges = entity.paths.every((path) => {
     if (path.id === CHARACTER_LEVEL_PATH) return true;
-    if (goal.game === 'endfield' && path.id.startsWith('ability:') && !goal.ranges[path.id]) return true;
+    if (goal.game === 'endfield' && (path.id.startsWith('ability:') || path.id.startsWith('matrix:')) &&
+        !goal.ranges[path.id]) return true;
     return !!goal.ranges[path.id];
   });
   if (!hasRequiredRanges) return false;

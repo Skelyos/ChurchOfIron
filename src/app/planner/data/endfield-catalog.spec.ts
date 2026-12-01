@@ -54,12 +54,36 @@ describe('Endfield catalog adapter', () => {
       skillGroupId, level, goldCost: level * 100,
       itemBundle: [{ id: 'item_skill_book', count: level }],
     })));
-    const detail = { charId: 'chr_0004_pelica', charBreakCostMap: nodes, skillGroupMap, skillLevelUp };
+    const talentNodeMap = {
+      attr: { nodeId: 'attr', nodeType: 3, attributeNodeInfo: { breakStage: 1 },
+        requiredItem: [{ id: 'item_skill_book', count: 5 }] },
+      talent1: { nodeId: 'talent1', nodeType: 4, passiveSkillNodeInfo: { index: 0, level: 1, breakStage: 0, name: { id: 5 } },
+        requiredItem: [] },
+      talent2: { nodeId: 'talent2', nodeType: 4, passiveSkillNodeInfo: { index: 0, level: 2, name: { id: 5 } },
+        requiredItem: [{ id: 'item_skill_book', count: 12 }, { id: 'item_gold', count: 2400 }] },
+      base1: { nodeId: 'base1', nodeType: 5, factorySkillNodeInfo: { index: 0, level: 1 },
+        requiredItem: [{ id: 'item_skill_book', count: 6 }] },
+      outfit: { nodeId: 'outfit', nodeType: 2, requiredItem: [{ id: 'item_gold', count: 1600 }] },
+    };
+    const detail = { charId: 'chr_0004_pelica', charBreakCostMap: nodes, skillGroupMap, skillLevelUp, talentNodeMap };
     const translations = {
       '1': 'Destructive Sequence', '2': 'Constructive Sequence', '3': 'Sealing Sequence', '4': 'Bombardment Sequence',
+      '5': 'Innate talent',
     };
     const entity = parseEndfieldDetail(entry, detail, levelPath, translations);
-    expect(entity.coverage).toContain('ability skills');
+    expect(entity.coverage).toContain('talents');
+    expect(entity.paths.filter((path) => path.id.startsWith('matrix:')).map((path) => path.id))
+      .toEqual(['matrix:attribute', 'matrix:base:0', 'matrix:talent:0']);
+    const talent = entity.paths.find((path) => path.id === 'matrix:talent:0')!;
+    expect(talent.label).toBe('Talent: Innate talent');
+    expect([pathPosition(talent, 0), pathPosition(talent, 1)]).toEqual(['Rank 1', 'Rank 2']);
+    expect(talent.steps[0]).toEqual({
+      label: 'Rank 2', cost: { 'endfield:item_skill_book': 12, 'endfield:item_gold': 2400 },
+    });
+    expect(goalCost({ id: 'goal', entityId: entry.id, game: 'endfield', ranges: {
+      'matrix:attribute': { current: 0, target: 1 }, 'matrix:base:0': { current: 0, target: 1 },
+      'matrix:talent:0': { current: 0, target: 1 },
+    } }, entity)).toEqual({ 'endfield:item_skill_book': 23, 'endfield:item_gold': 2400 });
     expect(entity.paths.filter((path) => path.id.startsWith('ability:')).map((path) => path.label))
       .toEqual([
         '(Basic Attack) Destructive Sequence', '(Battle Skill) Constructive Sequence',
@@ -93,6 +117,9 @@ describe('Endfield catalog adapter', () => {
     skillLevelUp[0].skillGroupId = skillGroupIds[0];
     skillLevelUp[0].level = 13;
     expect(() => parseEndfieldDetail(entry, detail, levelPath, translations)).toThrowError(/Missing Endfield skill level/);
+    skillLevelUp[0].level = 2;
+    talentNodeMap.talent2.passiveSkillNodeInfo.level = 3;
+    expect(() => parseEndfieldDetail(entry, detail, levelPath, translations)).toThrowError(/Missing Endfield node rank/);
     levels['60'].exp = -1;
     expect(() => parseEndfieldLevelPath(levels)).toThrow();
     expect(() => parseEndfieldIndex({ chr_0004_pelica: {

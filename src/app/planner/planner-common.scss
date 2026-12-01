@@ -51,7 +51,39 @@
   cursor: pointer;
 }
 
-.compact-entry summary > span,
+.compact-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+summary.compact-entry-row {
+  list-style: none;
+}
+
+summary.compact-entry-row::-webkit-details-marker {
+  display: none;
+}
+
+summary.compact-entry-row::before {
+  content: '\25b6';
+}
+
+details[open] > summary.compact-entry-row::before {
+  content: '\25bc';
+}
+
+.compact-entry-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.compact-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.compact-entry summary > .goal-header > span,
 .weapon-heading > span {
   margin-left: 8px;
 }

@@ -17,6 +17,7 @@ export interface WeaponModalData {
   restrictCompatibility: boolean;
   instance?: WeaponInstance;
   allowSaved: boolean;
+  selectionOnly?: boolean;
 }
 
 @Component({
@@ -99,12 +100,17 @@ export class WeaponModalComponent {
       const definition = await this.catalog.loadDefinition(entry);
       if (this.destroyRef.destroyed) return;
       this.definition.set(definition);
-      this.draft.set(existing ? structuredClone(existing) : {
+      const draft = existing ? structuredClone(existing) : {
         id: crypto.randomUUID(), entityId: entry.id, game: entry.game,
         currentLevel: definition.minimumLevel,
         targetLevel: definition.minimumLevel + definition.levelCosts.length,
         currentPromoted: false, targetPromoted: false,
-      });
+      };
+      if (this.data.selectionOnly) {
+        this.ref.close(draft);
+      } else {
+        this.draft.set(draft);
+      }
     } catch (error) {
       if (!this.destroyRef.destroyed) this.error.set(`Could not load ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {

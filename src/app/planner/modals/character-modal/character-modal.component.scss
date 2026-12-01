@@ -62,16 +62,100 @@
   margin: 8px 0;
 }
 
-.range-row > strong {
-  flex: 1 1 140px;
+.progression-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
 }
 
-.range-arrow {
-  margin: 0 -4px;
+.progression-navigation [aria-pressed='true'] {
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+}
+
+.progression-section {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 12px;
+}
+
+.progression-section h4 {
+  margin: 0 0 8px;
+}
+
+.range-headings {
+  display: flex;
+  gap: 96px;
+  margin: 8px 0 4px 150px;
+  color: var(--mat-sys-on-surface-variant, #aaa7b4);
+  font-size: 0.8rem;
+}
+
+.prerequisite-note {
+  font-size: 0.8rem;
+  margin: 4px 0;
+}
+
+.core-rank {
+  flex-basis: 100%;
+  margin-left: 148px;
+}
+
+.promotion-options {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.unlock-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unlock-values mat-checkbox {
+  width: 106px;
+}
+
+.weapon-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.progression-section[data-game='wuwa'] h4 {
+  color: #e2bd78;
+}
+
+.progression-section[data-game='zzz'] h4 {
+  color: #c9df81;
+}
+
+.progression-section[data-game='endfield'] h4 {
+  color: #ecd77b;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.range-row > strong {
+  flex: 0 0 140px;
 }
 
 @media (max-width: 560px) {
   .range-row > strong {
     flex-basis: 100%;
+  }
+
+  .range-headings {
+    margin-left: 0;
+  }
+
+  .core-rank {
+    margin-left: 0;
   }
 }

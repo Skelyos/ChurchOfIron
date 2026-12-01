@@ -29,6 +29,7 @@ function materialSection(game: GameId, path: UpgradePath): Omit<MaterialSection,
   } else {
     if (path.id === 'promotion') return { id: 'promotion', label: 'Promotion', order: 1 };
     if (path.id.startsWith('ability:')) return { id: 'ability-matrix-skills', label: 'Ability Matrix Skills', order: 2 };
+    if (path.id.startsWith('matrix:')) return { id: 'ability-matrix-nodes', label: 'Ability Matrix Nodes', order: 3 };
   }
   return { id: 'other-progression', label: 'Other Progression', order: 99 };
 }

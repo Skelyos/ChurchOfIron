@@ -1,19 +1,24 @@
-@for (weapon of weapons(); track weapon.id) {
-  <div class="detail-card compact-entry">
-    <div class="weapon-heading">
-      <strong>{{ name(weapon) }}</strong>
-      <span>{{ gameName(weapon) }} · Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}</span>
-      <span>Attached: {{ attachments(weapon).length ? attachments(weapon).join(', ') : 'None' }}</span>
-      @if (!available(weapon)) {
-        <span class="warning-icon" tabindex="0" [matTooltip]="unavailableReason(weapon) + ' Saved data is preserved.'"
-          [attr.aria-label]="'Warning: ' + unavailableReason(weapon) + ' Saved data is preserved.'">
-          <mat-icon aria-hidden="true">info</mat-icon>
-        </span>
-      }
+@for (group of groups(); track group.game.id) {
+  <h3>{{ group.game.name }}</h3>
+  @for (weapon of group.weapons; track weapon.id) {
+    <div class="detail-card compact-entry compact-entry-row">
+      <div class="weapon-heading compact-entry-heading">
+        <strong>{{ name(weapon) }}</strong>
+        <span>Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}</span>
+        <span>Attached: {{ attachments(weapon).length ? attachments(weapon).join(', ') : 'None' }}</span>
+        @if (!available(weapon)) {
+          <span class="warning-icon" tabindex="0" [matTooltip]="unavailableReason(weapon) + ' Saved data is preserved.'"
+            [attr.aria-label]="'Warning: ' + unavailableReason(weapon) + ' Saved data is preserved.'">
+            <mat-icon aria-hidden="true">info</mat-icon>
+          </span>
+        }
+      </div>
+      <div class="compact-entry-actions">
+        <button mat-button type="button" (click)="edit.emit(weapon)">Edit weapon</button>
+        <button mat-button color="warn" type="button" (click)="remove.emit(weapon)">Delete weapon</button>
+      </div>
     </div>
-    <button mat-button type="button" (click)="edit.emit(weapon)">Edit weapon</button>
-    <button mat-button color="warn" type="button" (click)="remove.emit(weapon)">Delete weapon</button>
-  </div>
-} @empty {
-  <p class="empty-state">No saved weapons for this filter.</p>
+  } @empty {
+    <p class="empty-state">No saved weapons for {{ group.game.name }}.</p>
+  }
 }

@@ -101,6 +101,8 @@ describe('community catalog adapters', () => {
         { SkillId: 100320408, Consume: [{ Key: 2, Value: 2000 }] },
         { SkillId: 100320401, Consume: [] },
         { SkillId: 100320404, Consume: [{ Key: 2, Value: 1500 }] },
+      ] }, { SkillId: 102, SkillType: 'Inherent Skill', SkillName: 'Passive', Consumes: [
+        { SkillId: 1, Consume: [{ Key: 2, Value: 10000 }] },
       ] }],
       SkillTree: [{ Id: 5, PropertyNodeTitle: 'ATK+', Consume: [{ Key: 2, Value: 10000 }] }],
     };
@@ -119,6 +121,10 @@ describe('community catalog adapters', () => {
     expect(skill.steps.map((step) => step.label)).toEqual(['Level 2', 'Level 3']);
     expect([pathPosition(skill, 0), pathPosition(skill, 2)]).toEqual(['Level 1', 'Level 3']);
     expect(entity.paths.find((path) => path.id === 'node:5')?.levelBased).toBeUndefined();
+    expect(entity.paths.find((path) => path.id === 'skill:102')).toEqual({
+      id: 'skill:102', label: 'Inherent Skill: Passive', unlockOnly: true,
+      steps: [{ label: 'Unlock', cost: { 'wuwa:2': 10000 } }],
+    });
     expect(goalCost({ id: 'g', entityId: entry.id, game: 'wuwa', ranges: {
       promotion: { current: 0, target: 1 }, 'skill:101': { current: 1, target: 2 }, 'node:5': { current: 0, target: 1 },
     } }, entity)).toEqual({ 'wuwa:2': 17000 });

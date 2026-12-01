@@ -71,6 +71,7 @@ export class PlannerComponent {
   readonly filter = signal<GameId | 'all'>(this.savedView.filter);
   readonly activeTab = signal<PlannerTab>(this.savedView.tab);
   readonly overviewOpen = signal(this.savedView.overviewOpen);
+  readonly showWeaponDataInformation = signal(false);
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
@@ -87,6 +88,10 @@ export class PlannerComponent {
 
   readonly goalsByGame = computed(() => this.visibleGames().map((game) => ({
     game, goals: this.visibleGoals().filter((goal) => goal.game === game.id),
+  })));
+
+  readonly weaponsByGame = computed(() => this.visibleGames().map((game) => ({
+    game, weapons: this.visibleWeapons().filter((weapon) => weapon.game === game.id),
   })));
 
   readonly materialCharacters = computed(() => {

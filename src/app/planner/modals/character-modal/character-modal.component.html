@@ -17,46 +17,125 @@
       <p>{{ entity.attributes?.join(' · ') }}</p>
     }
     <p class="muted">{{ entity.coverage }}</p>
-    <section>
-      <strong>Weapon: {{ weaponName() }}</strong>
-      <button mat-button type="button" (click)="chooseWeapon()">{{ weaponId() ? 'Replace' : 'Choose weapon' }}</button>
-      @if (weaponId()) {
-        <button mat-button type="button" (click)="chooseWeapon(true)">Edit weapon</button>
-        <button mat-button type="button" (click)="detachWeapon()">Detach</button>
+    <div class="progression-navigation" role="group" aria-label="Character build sections">
+      <button mat-stroked-button type="button" [attr.aria-pressed]="activeSection() === 'level'"
+        (click)="activeSection.set('level')">Level</button>
+      <button mat-stroked-button type="button" [attr.aria-pressed]="activeSection() === 'skills'"
+        (click)="activeSection.set('skills')">{{ entity.game === 'wuwa' ? 'Forte' : entity.game === 'endfield' ? 'Ability Matrix' : 'Skills' }}</button>
+      <button mat-stroked-button type="button" [attr.aria-pressed]="activeSection() === 'weapon'"
+        (click)="showWeapon()">{{ entity.game === 'zzz' ? 'W-Engine' : 'Weapon' }}</button>
+    </div>
+    @if (!promotionLevels() && activeSection() === 'level') {
+      <p class="muted">Level and promotion linking is unavailable for this character's incomplete progression data.</p>
+    }
+    @for (section of progressionSections(); track section.id) {
+      <section class="progression-section" [attr.data-game]="entity.game" [attr.data-section]="section.id"
+        [hidden]="activeSection() !== (section.id === 'level' ? 'level' : 'skills')">
+        <h4>{{ section.label }}</h4>
+        @if (section.id !== 'level') {
+          <p class="muted prerequisite-note">† Prerequisites unverified; check in-game.</p>
+        }
+        @if (section.id === 'talents' || section.id === 'attributes' || section.id === 'base-skills') {
+          <p class="muted prerequisite-note">Ranks start at 0 when not unlocked; innate talents start at rank 1.</p>
+        }
+        <p class="range-headings"><span>Current</span><span>Target</span></p>
+        @for (path of section.paths; track path.id) {
+          @if (draftRanges()[path.id]; as range) {
+            <div class="range-row" [hidden]="path.id === 'promotion' && promotionLevels() && !promotionMismatch()">
+              <strong>{{ pathLabel(entity, path) }}
+                @if (path.id !== 'character-level' && path.id !== 'promotion' && !hasVerifiedCorePrerequisites(entity, path)) {
+                  <span aria-label="Prerequisites unverified">†</span>
+                }
+              </strong>
+              @if (path.unlockOnly) {
+                <div class="unlock-values">
+                  <mat-checkbox [checked]="range.current === 1" [aria-label]="'Current ' + pathLabel(entity, path) + ' unlocked'"
+                    (change)="setDraftRange(path.id, 'current', $event.checked ? 1 : 0, 1)" />
+                  <span aria-hidden="true">→</span>
+                  <mat-checkbox [checked]="range.target === 1" [aria-label]="'Target ' + pathLabel(entity, path) + ' unlocked'"
+                    (change)="setDraftRange(path.id, 'target', $event.checked ? 1 : 0, 1)" />
+                </div>
+              } @else {
+                <app-progression-range [label]="pathLabel(entity, path)" [minimum]="pathOffset(path)"
+                  [maximum]="path.steps.length + pathOffset(path)"
+                  [current]="range.current + pathOffset(path)"
+                  [target]="range.target + pathOffset(path)"
+                  (currentChange)="setDraftRange(path.id, 'current', $event !== null ? $event - pathOffset(path) : null, path.steps.length)"
+                  (targetChange)="setDraftRange(path.id, 'target', $event !== null ? $event - pathOffset(path) : null, path.steps.length)" />
+              }
+              @if (hasVerifiedCorePrerequisites(entity, path)) {
+                <small class="muted core-rank">Core rank: {{ coreRank(range.current) }} → {{ coreRank(range.target) }}</small>
+              }
+              @if (path.id === 'character-level' && promotionLevels()) {
+                <div class="promotion-options">
+                  @if (atPromotionCap('current')) {
+                    <mat-checkbox [checked]="promoted('current')" (change)="setPromoted('current', $event.checked)">
+                      Current already {{ entity.game === 'wuwa' ? 'ascended' : 'promoted' }}
+                    </mat-checkbox>
+                  }
+                  @if (atPromotionCap('target')) {
+                    <mat-checkbox [checked]="promoted('target')" (change)="setPromoted('target', $event.checked)">
+                      Target {{ entity.game === 'wuwa' ? 'ascended' : 'promoted' }}
+                    </mat-checkbox>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="muted">New track {{ path.label }} is not included in this saved goal. Add a new goal to use it.</p>
+          }
+        }
+      </section>
+    }
+    <section class="progression-section" [hidden]="activeSection() !== 'weapon'">
+      <h4>{{ entity.game === 'zzz' ? 'W-Engine' : 'Weapon' }}</h4>
+      <div class="weapon-summary">
+        <strong>{{ weaponName() }}</strong>
+        <button mat-button type="button" (click)="chooseWeapon()">{{ weaponId() ? 'Replace' : 'Choose weapon' }}</button>
+        @if (weaponId()) {
+          <button mat-button type="button" (click)="detachWeapon()">Detach</button>
+        }
+      </div>
+      @if (weaponDefinitionLoading()) { <p role="status">Loading weapon progression…</p> }
+      @if (weaponDefinitionError()) {
+        <p class="error-message" role="alert">{{ weaponDefinitionError() }}</p>
+        <button mat-button type="button" (click)="showWeapon()">Retry weapon data</button>
+      }
+      @if (selectedWeapon(); as weapon) {
+        @if (selectedWeaponDefinition(); as definition) {
+          @if (definition.costsUnavailable; as warning) { <p class="error-message" role="alert">{{ warning }}</p> }
+          @if (weaponAttachments().length) {
+            <p class="muted">Changes affect all attached characters: {{ weaponAttachments().join(', ') }}.</p>
+          }
+          <p class="range-headings"><span>Current</span><span>Target</span></p>
+          <div class="range-row">
+            <strong>Weapon level</strong>
+            <app-progression-range label="weapon level" [minimum]="definition.minimumLevel"
+              [maximum]="definition.minimumLevel + definition.levelCosts.length"
+              [current]="weapon.currentLevel" [target]="weapon.targetLevel"
+              (currentChange)="setWeaponLevel('current', $event)" (targetChange)="setWeaponLevel('target', $event)" />
+            <div class="promotion-options">
+              @if (weaponAtCap(weapon.currentLevel)) {
+                <mat-checkbox [checked]="weapon.currentPromoted"
+                  (change)="setWeaponPromoted('current', $event.checked)">Current already promoted</mat-checkbox>
+              }
+              @if (weaponAtCap(weapon.targetLevel)) {
+                <mat-checkbox [checked]="weapon.targetPromoted"
+                  (change)="setWeaponPromoted('target', $event.checked)">Target promoted</mat-checkbox>
+              }
+            </div>
+          </div>
+          <p class="muted">Levels assume no starting partial EXP. Refinement and duplicates are not included.</p>
+          @if (weaponInputError()) { <p class="error-message" role="alert">{{ weaponInputError() }}</p> }
+        }
       }
     </section>
-    <p>Set the current and target position for each upgrade track. Character and skill levels start at 1; character level assumes no partial EXP.</p>
-    @for (path of entity.paths; track path.id) {
-      @if (draftRanges()[path.id]; as range) {
-        <div class="range-row">
-          <strong>{{ path.label }}</strong>
-          <mat-form-field appearance="outline" class="compact-field">
-            <mat-label>Current</mat-label>
-            <input matInput type="number" [min]="path.levelBased ? 1 : 0"
-              [max]="path.steps.length + (path.levelBased ? 1 : 0)"
-              [ngModel]="range.current + (path.levelBased ? 1 : 0)"
-              (ngModelChange)="setDraftRange(path.id, 'current', path.levelBased && $event !== null ? $event - 1 : $event, path.steps.length)" />
-          </mat-form-field>
-          <span class="range-arrow" aria-hidden="true">→</span>
-          <mat-form-field appearance="outline" class="compact-field">
-            <mat-label>Target</mat-label>
-            <input matInput type="number" [min]="path.levelBased ? 1 : 0"
-              [max]="path.steps.length + (path.levelBased ? 1 : 0)"
-              [ngModel]="range.target + (path.levelBased ? 1 : 0)"
-              (ngModelChange)="setDraftRange(path.id, 'target', path.levelBased && $event !== null ? $event - 1 : $event, path.steps.length)" />
-          </mat-form-field>
-          <small class="muted">{{ pathPosition(path, range.current) }} → {{ pathPosition(path, range.target) }} ({{ path.steps.length }} steps)</small>
-        </div>
-      } @else {
-        <p class="muted">New track {{ path.label }} is not included in this saved goal. Add a new goal to use it.</p>
-      }
-    }
   } @else {
     @if (showDataInformation()) {
       <div class="notice-list">
         <p>Character and weapon data from Encore.moe, Nanoka and Endfield Assets.</p>
         <p>ZZZ data uses a beta dataset: all ZZZ characters and costs may change, including released characters.</p>
-        <p>Endfield supports character level, promotion, and ability skill levels. Its source may include unavailable characters; release status is unverified.</p>
+        <p>Endfield supports character level, promotion, combat skills, talents, attributes and base skills. Outfitting costs are excluded pending verification; release status is unverified.</p>
       </div>
       <div class="source-status">
         <span>ZZZ: {{ catalog.status().zzz }}</span>

@@ -61,17 +61,22 @@ export function parseWuwaDetail(entry: CatalogEntry, value: unknown): PlannerEnt
       .sort((a, b) => Number(a['SkillId']) - Number(b['SkillId']))
       .map((row) => wuwaCost(row['Consume']))
       .filter((cost) => Object.keys(cost).length);
-    if (costs.length) paths.push({
-      id: `skill:${numericId(skill['SkillId'])}`, label: text(skill['SkillType']) + ': ' + text(skill['SkillName']),
-      levelBased: true, steps: costs.map((cost, index) => ({ label: `Level ${index + 2}`, cost })),
-    });
+    if (costs.length) {
+      const inherent = skill['SkillType'] === 'Inherent Skill';
+      if (inherent && costs.length !== 1) throw new Error('Invalid WuWa inherent skill progression');
+      paths.push({
+        id: `skill:${numericId(skill['SkillId'])}`, label: text(skill['SkillType']) + ': ' + text(skill['SkillName']),
+        ...(inherent ? { unlockOnly: true as const } : { levelBased: true as const }),
+        steps: costs.map((cost, index) => ({ label: inherent ? 'Unlock' : `Level ${index + 2}`, cost })),
+      });
+    }
   }
   for (const raw of array(data['SkillTree'])) {
     const node = object(raw);
     const cost = wuwaCost(node['Consume']);
     if (Object.keys(cost).length) paths.push({
       id: `node:${numericId(node['Id'])}`, label: `Stat node: ${text(node['PropertyNodeTitle'])}`,
-      steps: [{ label: 'Unlock', cost }],
+      unlockOnly: true, steps: [{ label: 'Unlock', cost }],
     });
   }
   if (!paths.length) throw new Error('Character has no supported progression data');

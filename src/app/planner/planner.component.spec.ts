@@ -168,6 +168,67 @@ describe('planner dialogs', () => {
     fixture.destroy();
   });
 
+  it('toggles weapon data information and retries the data sources', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.activeTab.set('weapons');
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+
+    const panel = fixture.nativeElement.querySelector('#weapons-panel') as HTMLElement;
+    const toggle = panel.querySelector<HTMLButtonElement>('[aria-label="Toggle weapon data information"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.textContent).not.toContain('Retry data sources');
+    expect(panel.textContent).not.toContain('Wuthering Waves: Test');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.textContent).toContain('Wuthering Waves: Test');
+    expect(panel.textContent).not.toContain('Zenless Zone Zero: Test');
+    const retry = spyOn(component, 'loadCatalog');
+    clickText(panel, 'Retry data sources');
+    expect(retry).toHaveBeenCalled();
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.textContent).not.toContain('Retry data sources');
+    fixture.destroy();
+  });
+
+  it('groups saved weapons by game and follows the game filter', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.store.saveWeapon({
+      id: 'wuwa-weapon', entityId: 'wuwa:weapon:1', game: 'wuwa', currentLevel: 1, targetLevel: 10,
+      currentPromoted: false, targetPromoted: false,
+    });
+    component.store.saveWeapon({
+      id: 'zzz-weapon', entityId: weaponEntry.id, game: 'zzz', currentLevel: 0, targetLevel: 1,
+      currentPromoted: false, targetPromoted: false,
+    });
+    fixture.detectChanges();
+
+    const weapons = fixture.nativeElement.querySelector('app-planner-weapons') as HTMLElement;
+    const headings = Array.from(weapons.querySelectorAll('h3'));
+    expect(headings.map((heading) => heading.textContent?.trim()))
+      .toEqual(['Zenless Zone Zero', 'Wuthering Waves', 'Arknights: Endfield']);
+    expect(headings[0].nextElementSibling?.textContent).toContain('Test engine');
+    expect(headings[0].nextElementSibling?.textContent).not.toContain('Zenless Zone Zero');
+    expect(headings[1].nextElementSibling?.textContent).toContain('wuwa:weapon:1');
+    expect(headings[1].nextElementSibling?.textContent).not.toContain('Wuthering Waves');
+    expect(headings[2].nextElementSibling?.textContent).toContain('No saved weapons for Arknights: Endfield');
+
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    expect(Array.from(weapons.querySelectorAll('h3')).map((heading) => heading.textContent?.trim()))
+      .toEqual(['Wuthering Waves']);
+    expect(weapons.querySelectorAll('.detail-card').length).toBe(1);
+    expect(weapons.textContent).not.toContain('Test engine');
+    fixture.destroy();
+  });
+
   it('loads weapon catalogs without any character goals and does not wait for other games', fakeAsync(() => {
     const catalog = TestBed.inject(CatalogService);
     spyOn(catalog, 'load').and.callFake((game) => game === 'endfield'
@@ -285,7 +346,6 @@ describe('planner dialogs', () => {
     weaponModal().select(weaponEntry);
     flushMicrotasks();
     expect(component.store.weapons()).toEqual([]);
-    weaponModal().save();
     tick(500);
     characterModal().saveCharacter();
     tick(500);
@@ -304,7 +364,6 @@ describe('planner dialogs', () => {
     expect(weaponModal().saved().length).toBe(1);
     weaponModal().selectSaved(component.store.weapons()[0]);
     flushMicrotasks();
-    weaponModal().save();
     tick(500);
     characterModal().saveCharacter();
     tick(500);
@@ -464,6 +523,178 @@ describe('planner dialogs', () => {
     fixture.destroy();
   }));
 
+  it('switches progression sections and links level to promotion at caps', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    const leveledEntity: PlannerEntity = { ...entity, paths: [
+      characterLevelPath('zzz', Array(59).fill(100)),
+      { id: 'promotion', label: 'Promotion', steps: Array.from({ length: 5 }, (_, i) =>
+        ({ label: `Promotion ${i + 1}`, cost: { 'zzz:1': i + 1 } })) },
+    ] };
+    spyOn(component.catalog, 'loadEntity').and.resolveTo(leveledEntity);
+    fixture.detectChanges();
+    clickText(fixture.nativeElement, 'Add character');
+    tick(500);
+    overlay.querySelector<HTMLButtonElement>('.catalog-entry')!.click();
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.textContent).toContain('Level');
+    const modal = characterModal();
+    modal.setDraftRange('character-level', 'current', 9, 59);
+    fixture.detectChanges();
+    expect(modal.draftRanges()['promotion'].current).toBe(0);
+    modal.setPromoted('current', true);
+    expect(modal.draftRanges()['promotion'].current).toBe(1);
+    modal.setDraftRange('character-level', 'target', 10, 59);
+    fixture.detectChanges();
+    expect(modal.draftRanges()['promotion'].target).toBe(1);
+    clickText(overlay, 'Skills');
+    tick();
+    fixture.detectChanges();
+    expect(overlay.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.textContent).toContain('Skills');
+    modal.saveCharacter();
+    tick(500);
+    expect(component.store.goals()[0].ranges['promotion']).toEqual({ current: 1, target: 1 });
+    fixture.destroy();
+  }));
+
+  it('edits an attached shared weapon in the weapon section only when the build is saved', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    const weapon = {
+      id: 'shared', entityId: weaponEntry.id, game: 'zzz' as const,
+      currentLevel: 0, targetLevel: 1, currentPromoted: false, targetPromoted: false,
+    };
+    component.store.saveWeapon(weapon);
+    component.store.addGoal(entity, undefined, weapon.id);
+    component.store.addGoal(entity, undefined, weapon.id);
+    fixture.detectChanges();
+    component.openCharacterDialog(component.store.goals()[0]);
+    tick(500);
+    fixture.detectChanges();
+    clickText(overlay, 'W-Engine');
+    tick();
+    fixture.detectChanges();
+    expect(overlay.textContent).toContain('Changes affect all attached characters');
+    const target = overlay.querySelector<HTMLInputElement>('[aria-label="Target weapon level"]')!;
+    target.value = '';
+    target.dispatchEvent(new Event('input'));
+    characterModal().saveCharacter();
+    expect(characterModal().characterError()).toContain('whole number');
+    expect(component.store.weapons()[0].targetLevel).toBe(1);
+    target.value = '0';
+    target.dispatchEvent(new Event('input'));
+    expect(component.store.weapons()[0].targetLevel).toBe(1);
+    clickText(overlay, 'Level');
+    clickText(overlay, 'W-Engine');
+    tick();
+    fixture.detectChanges();
+    expect(overlay.querySelector<HTMLInputElement>('[aria-label="Target weapon level"]')?.value).toBe('0');
+    characterModal().saveCharacter();
+    tick(500);
+    expect(component.store.weapons()[0].targetLevel).toBe(0);
+    expect(component.store.goals().map((goal) => goal.weaponId)).toEqual(['shared', 'shared']);
+    fixture.destroy();
+  }));
+
+  it('ignores a detached weapon load failure while a replacement is loading', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    flushMicrotasks();
+    const weapon = {
+      id: 'saved', entityId: weaponEntry.id, game: 'zzz' as const,
+      currentLevel: 0, targetLevel: 1, currentPromoted: false, targetPromoted: false,
+    };
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    component.weaponCatalog.definitions.set(new Map());
+    component.store.saveWeapon(weapon);
+    component.store.addGoal(entity, undefined, weapon.id);
+    let rejectOld!: (reason: Error) => void;
+    let rejectNew!: (reason: Error) => void;
+    spyOn(component.weaponCatalog, 'loadDefinition').and.returnValues(
+      new Promise<WeaponDefinition>((_, reject) => { rejectOld = reject; }),
+      new Promise<WeaponDefinition>((_, reject) => { rejectNew = reject; }),
+    );
+    component.openCharacterDialog(component.store.goals()[0]);
+    tick(500);
+    const modal = characterModal();
+    void modal.showWeapon();
+    modal.detachWeapon();
+    expect(modal.weaponDefinitionLoading()).toBeFalse();
+    modal.weaponDraft.set({ ...weapon, id: 'replacement' });
+    void modal.showWeapon();
+    rejectOld(new Error('old failure'));
+    flushMicrotasks();
+    expect(modal.weaponDefinitionLoading()).toBeTrue();
+    expect(modal.weaponDefinitionError()).toBe('');
+    rejectNew(new Error('new failure'));
+    flushMicrotasks();
+    expect(modal.weaponDefinitionLoading()).toBeFalse();
+    expect(modal.weaponDefinitionError()).toContain('new failure');
+    fixture.destroy();
+  }));
+
+  it('lets existing Endfield goals add matrix ranks without changing old costs', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    const operator: PlannerEntity = { ...entity, id: 'endfield:unit', game: 'endfield', paths: [
+      { id: 'promotion', label: 'Promotion', steps: [{ label: 'Promotion 1', cost: { 'endfield:gold': 5 } }] },
+      { id: 'matrix:talent:0', label: 'Talent: Example', rankBased: true, initialRank: 1,
+        steps: [{ label: 'Rank 2', cost: { 'endfield:gold': 12 } }] },
+    ] };
+    component.catalog.entities.set(new Map([[operator.id, operator]]));
+    component.store.addGoal(operator, { promotion: { current: 0, target: 1 } });
+    component.openCharacterDialog(component.store.goals()[0]);
+    tick(500);
+    fixture.detectChanges();
+    const modal = characterModal();
+    expect(modal.draftRanges()['matrix:talent:0']).toEqual({ current: 0, target: 0 });
+    clickText(overlay, 'Ability Matrix');
+    fixture.detectChanges();
+    expect(overlay.querySelector<HTMLInputElement>('[aria-label="Current Talent: Example"]')?.value).toBe('1');
+    const target = overlay.querySelector<HTMLInputElement>('[aria-label="Target Talent: Example"]')!;
+    expect(target.value).toBe('1');
+    target.value = '2';
+    target.dispatchEvent(new Event('input'));
+    modal.saveCharacter();
+    tick(500);
+    expect(component.store.goals()[0].ranges).toEqual({
+      promotion: { current: 0, target: 1 }, 'matrix:talent:0': { current: 0, target: 1 },
+    });
+    fixture.destroy();
+  }));
+
+  it('preserves inconsistent saved progression until it is corrected', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    const leveledEntity: PlannerEntity = { ...entity, paths: [
+      characterLevelPath('zzz', Array(59).fill(100)),
+      { id: 'promotion', label: 'Promotion', steps: Array.from({ length: 5 }, (_, i) =>
+        ({ label: `Promotion ${i + 1}`, cost: { 'zzz:1': i + 1 } })) },
+    ] };
+    const ranges = {
+      'character-level': { current: 10, target: 18 },
+      promotion: { current: 0, target: 1 },
+    };
+    component.catalog.entities.set(new Map([[entity.id, leveledEntity]]));
+    component.store.addGoal(leveledEntity, ranges);
+    fixture.detectChanges();
+    component.openCharacterDialog(component.store.goals()[0]);
+    tick(500);
+    fixture.detectChanges();
+    const modal = characterModal();
+    expect(modal.draftRanges()).toEqual(ranges);
+    modal.saveCharacter();
+    expect(modal.characterError()).toContain('Current level');
+    expect(component.store.goals()[0].ranges).toEqual(ranges);
+    modal.setDraftRange('promotion', 'current', 1, 5);
+    modal.saveCharacter();
+    tick(500);
+    expect(component.store.goals()[0].ranges['promotion']).toEqual({ current: 1, target: 1 });
+    fixture.destroy();
+  }));
+
   it('plans levels in separate EXP item cards and preserves old goals when editing', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
@@ -483,7 +714,7 @@ describe('planner dialogs', () => {
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
     tick(500);
     fixture.detectChanges();
-    const levelInputs = overlay.querySelectorAll<HTMLInputElement>('.range-row:first-of-type input');
+    const levelInputs = overlay.querySelectorAll<HTMLInputElement>('.range-row input');
     expect(levelInputs[0].value).toBe('1');
     expect(levelInputs[1].value).toBe('3');
     levelInputs[0].value = '2';
@@ -513,7 +744,7 @@ describe('planner dialogs', () => {
     component.store.addGoal(leveledEntity, { promotion: { current: 0, target: 1 } });
     fixture.detectChanges();
     expect(component.store.requirementsFor('zzz').find((row) => row.materialId === 'zzz:1')?.required).toBe(7);
-    const editButtons = fixture.nativeElement.querySelectorAll('.goal-actions button:first-child') as NodeListOf<HTMLButtonElement>;
+    const editButtons = fixture.nativeElement.querySelectorAll('.compact-entry-actions button:first-child') as NodeListOf<HTMLButtonElement>;
     editButtons[1].click();
     tick(500);
     fixture.detectChanges();
@@ -559,7 +790,7 @@ describe('planner dialogs', () => {
     skill[1].value = '4';
     skill[1].dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    expect(rows[1].textContent).toContain('Level 2 → Level 4');
+    expect([skill[0].value, skill[1].value]).toEqual(['2', '4']);
     expect(characterModal().draftRanges()['skill:basic']).toEqual({ current: 1, target: 3 });
     clickText(overlay, 'Add goal');
     tick(500);
@@ -616,7 +847,7 @@ describe('planner dialogs', () => {
     clickText(fixture.nativeElement, 'Edit build');
     tick(500);
     fixture.detectChanges();
-    const inputs = overlay.querySelectorAll<HTMLInputElement>('.range-row:first-of-type input');
+    const inputs = overlay.querySelectorAll<HTMLInputElement>('.range-row input');
     expect(inputs[0].value).toBe('59');
     expect(inputs[1].value).toBe('61');
     clickText(overlay, 'Cancel');

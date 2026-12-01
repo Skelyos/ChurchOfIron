@@ -160,6 +160,63 @@ function parseEndfieldSkillPaths(character: Record<string, unknown>, dictionary:
   });
 }
 
+function parseEndfieldMatrixPaths(character: Record<string, unknown>, dictionary: Record<string, unknown>): UpgradePath[] {
+  const nodes = object(character['talentNodeMap']);
+  if (!Object.keys(nodes).length) throw new Error('Missing Endfield talent node data');
+  const groups = new Map<string, { label: string; steps: Map<number, MaterialCost> }>();
+  for (const [key, raw] of Object.entries(nodes)) {
+    const node = object(raw);
+    if (node['nodeId'] !== key) throw new Error(`Invalid Endfield node ${key}`);
+    const type = node['nodeType'];
+    if (type === 1 || type === 2) continue;
+    if (type !== 3 && type !== 4 && type !== 5) throw new Error(`Unknown Endfield node type ${key}`);
+    const info = object(node[type === 3 ? 'attributeNodeInfo' : type === 4 ? 'passiveSkillNodeInfo' : 'factorySkillNodeInfo']);
+    const rank = type === 3 ? info['breakStage'] : info['level'];
+    const index = type === 3 ? 0 : info['index'];
+    if (typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 ||
+        typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 ||
+        !Array.isArray(node['requiredItem'])) {
+      throw new Error(`Invalid Endfield node progression ${key}`);
+    }
+    const id = type === 3 ? 'matrix:attribute' : `matrix:${type === 4 ? 'talent' : 'base'}:${index}`;
+    const label = type === 3 ? 'Attribute increases' :
+      type === 4 ? `Talent: ${localizedName(info['name'], dictionary)}` : `Base skill ${index + 1}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = { label, steps: new Map() };
+      groups.set(id, group);
+    }
+    if (group.steps.has(rank)) throw new Error(`Duplicate Endfield node rank ${key}`);
+    const cost: MaterialCost = {};
+    for (const rawItem of node['requiredItem']) {
+      const item = object(rawItem);
+      const materialId = `endfield:${identifier(item['id'], /^[a-zA-Z0-9_]+$/)}`;
+      const amount = item['count'];
+      if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) {
+        throw new Error(`Invalid Endfield node material ${key}`);
+      }
+      cost[materialId] = (cost[materialId] ?? 0) + amount;
+    }
+    if (!Object.keys(cost).length && !(type === 4 && rank === 1 && info['breakStage'] === 0)) {
+      throw new Error(`Empty Endfield node cost ${key}`);
+    }
+    group.steps.set(rank, cost);
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([id, group]) => {
+    const ranks = [...group.steps].sort(([a], [b]) => a - b);
+    if (ranks.some(([rank], index) => rank !== index + 1)) throw new Error(`Missing Endfield node rank ${id}`);
+    const initialRank = id.startsWith('matrix:talent:') && !Object.keys(ranks[0][1]).length ? 1 : 0;
+    if (ranks.slice(initialRank).some(([, cost]) => !Object.keys(cost).length)) {
+      throw new Error(`Empty Endfield node cost ${id}`);
+    }
+    return {
+      id, label: group.label, rankBased: true as const,
+      ...(initialRank ? { initialRank: 1 as const } : {}),
+      steps: ranks.slice(initialRank).map(([rank, cost]) => ({ label: `Rank ${rank}`, cost })),
+    };
+  }).filter((path) => path.steps.length);
+}
+
 export function parseEndfieldDetail(
   entry: CatalogEntry,
   value: unknown,
@@ -171,6 +228,7 @@ export function parseEndfieldDetail(
     throw new Error('Endfield character ID mismatch');
   }
   const skillPaths = parseEndfieldSkillPaths(character, object(translations));
+  const matrixPaths = parseEndfieldMatrixPaths(character, object(translations));
   const nodes = object(character['charBreakCostMap']);
   const steps = ['charBreak20', 'charBreak40', 'charBreak60', 'charBreak70'].map((nodeId, index) => {
     const node = object(nodes[nodeId]);
@@ -192,9 +250,9 @@ export function parseEndfieldDetail(
     return { label: `Promotion ${index + 1}`, cost };
   });
   return {
-    ...entry, kind: 'character', paths: [levelPath, { id: 'promotion', label: 'Promotion', steps }, ...skillPaths],
+    ...entry, kind: 'character', paths: [levelPath, { id: 'promotion', label: 'Promotion', steps }, ...skillPaths, ...matrixPaths],
     ...(typeof character['weaponType'] === 'number' ? { weaponType: String(character['weaponType']) } : {}),
-    coverage: 'Character level, promotion and ability skills; other ability matrix nodes are not included. Release status is unverified.',
+    coverage: 'Character level, promotion, combat skills, talents, attributes and base skills. Outfitting costs are excluded pending verification; release status is unverified.',
   };
 }
 

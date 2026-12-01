@@ -29,6 +29,9 @@ export interface UpgradePath {
   id: string;
   label: string;
   levelBased?: true;
+  rankBased?: true;
+  initialRank?: 1;
+  unlockOnly?: true;
   steps: UpgradeStep[];
 }
 

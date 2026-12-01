@@ -3,24 +3,30 @@
   @for (goal of group.goals; track goal.id) {
     @if (entities().get(goal.entityId); as entity) {
       <details class="detail-card compact-entry goal-card">
-        <summary>
-          <strong>{{ entity.name }}</strong>
-          @if (entity.beta) { <span class="muted">BETA</span> }
-          @for (path of entity.paths; track path.id) {
-            @if (path.id === 'character-level') {
-              @if (goal.ranges[path.id]; as range) {
-                <span>{{ path.label }}: {{ pathPosition(path, range.current) }} → {{ pathPosition(path, range.target) }}</span>
+        <summary class="compact-entry-row">
+          <div class="goal-header compact-entry-heading">
+            <strong>{{ entity.name }}</strong>
+            @if (entity.beta) { <span class="muted">BETA</span> }
+            @for (path of entity.paths; track path.id) {
+              @if (path.id === 'character-level') {
+                @if (goal.ranges[path.id]; as range) {
+                  <span>{{ path.label }}: {{ pathPosition(path, range.current) }} → {{ pathPosition(path, range.target) }}</span>
+                }
               }
             }
-          }
-          @if (goal.weaponId) { <span>Weapon: {{ weaponName(goal.weaponId) }}</span> }
-          @if (!isGoalCompatible(goal, entity)) {
-            <span class="warning-icon" tabindex="0"
-              matTooltip="This goal has invalid ranges or no longer matches the source's tracks and is excluded from totals. Edit it, or export it for reference and add a new goal."
-              aria-label="Warning: This goal has invalid ranges or no longer matches the source's tracks and is excluded from totals. Edit it, or export it for reference and add a new goal.">
-              <mat-icon aria-hidden="true">info</mat-icon>
-            </span>
-          }
+            @if (goal.weaponId) { <span>Weapon: {{ weaponName(goal.weaponId) }}</span> }
+            @if (!isGoalCompatible(goal, entity)) {
+              <span class="warning-icon" tabindex="0"
+                matTooltip="This goal has invalid ranges or no longer matches the source's tracks and is excluded from totals. Edit it, or export it for reference and add a new goal."
+                aria-label="Warning: This goal has invalid ranges or no longer matches the source's tracks and is excluded from totals. Edit it, or export it for reference and add a new goal.">
+                <mat-icon aria-hidden="true">info</mat-icon>
+              </span>
+            }
+          </div>
+          <div class="goal-actions compact-entry-actions">
+            <button mat-button type="button" (click)="edit.emit(goal)">Edit build</button>
+            <button mat-button color="warn" type="button" (click)="remove.emit(goal.id)">Delete character</button>
+          </div>
         </summary>
         @if (entity.coverage) { <p class="muted">{{ entity.coverage }}</p> }
         <div class="goal-tracks">
@@ -31,10 +37,6 @@
               <span>{{ path.label }}: not included</span>
             }
           }
-        </div>
-        <div class="goal-actions">
-          <button mat-button type="button" (click)="edit.emit(goal)">Edit build</button>
-          <button mat-button color="warn" type="button" (click)="remove.emit(goal.id)">Delete character</button>
         </div>
       </details>
     } @else {

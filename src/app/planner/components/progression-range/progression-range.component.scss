@@ -1,0 +1,48 @@
+:host {
+  display: block;
+}
+
+.range-values {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper {
+  display: flex;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--mat-sys-outline-variant, #777);
+  border-radius: 6px;
+}
+
+.stepper button,
+.stepper input {
+  border: 0;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container-high);
+  font: inherit;
+}
+
+.stepper button {
+  width: 30px;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.stepper input {
+  width: 46px;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.stepper input::-webkit-inner-spin-button,
+.stepper input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}

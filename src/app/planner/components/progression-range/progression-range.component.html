@@ -1,0 +1,19 @@
+<div class="range-values">
+  <div class="stepper">
+    <button type="button" [attr.aria-label]="'Decrease current ' + label()"
+      [disabled]="current() <= minimum()" (click)="currentChange.emit(current() - 1)">−</button>
+    <input type="number" [min]="minimum()" [max]="maximum()" [ngModel]="current()"
+      [attr.aria-label]="'Current ' + label()" (ngModelChange)="currentChange.emit($event)" />
+    <button type="button" [attr.aria-label]="'Increase current ' + label()"
+      [disabled]="current() >= maximum()" (click)="currentChange.emit(current() + 1)">+</button>
+  </div>
+  <span aria-hidden="true">→</span>
+  <div class="stepper">
+    <button type="button" [attr.aria-label]="'Decrease target ' + label()"
+      [disabled]="target() <= minimum()" (click)="targetChange.emit(target() - 1)">−</button>
+    <input type="number" [min]="minimum()" [max]="maximum()" [ngModel]="target()"
+      [attr.aria-label]="'Target ' + label()" (ngModelChange)="targetChange.emit($event)" />
+    <button type="button" [attr.aria-label]="'Increase target ' + label()"
+      [disabled]="target() >= maximum()" (click)="targetChange.emit(target() + 1)">+</button>
+  </div>
+</div>
