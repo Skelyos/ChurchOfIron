@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
 import { WeaponEntry } from '../../data/weapon-progression';
 import { isGoalCompatible, pathPosition } from '../../services/calc';
@@ -12,7 +13,7 @@ export interface GoalGroup {
 
 @Component({
   selector: 'app-planner-goals',
-  imports: [MatButtonModule, MatCardModule],
+  imports: [MatButtonModule, MatIconModule, MatTooltipModule],
   templateUrl: './planner-goals.component.html',
   styleUrls: ['../../planner-common.scss', './planner-goals.component.scss'],
 })

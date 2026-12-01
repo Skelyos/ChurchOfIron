@@ -34,25 +34,38 @@ export class PlannerMaterialsComponent {
   readonly materials = input.required<Map<string, Material>>();
   readonly inventory = input.required<Inventory>();
   readonly unresolvedInventory = input.required<[string, number][]>();
+  readonly characters = input<{ id: string; name: string }[]>([]);
   readonly inventoryChange = output<{ materialId: string; amount: number }>();
+  readonly selectedCharacter = signal('');
+  readonly showCompleted = signal(false);
+  readonly editingMaterial = signal('');
+  readonly activeCharacter = computed(() =>
+    this.characters().some((character) => character.id === this.selectedCharacter()) ? this.selectedCharacter() : '');
   readonly unavailableIcons = signal(new Set<string>());
   readonly spriteLayouts = signal(new Map<string, 0 | 60 | 120 | null>());
   readonly displayGroups = computed(() => this.groups().map((group) => ({
       ...group,
-      sections: group.sections.map((section) => ({
-        ...section,
-        experienceTotals: section.rows.filter((row) => experienceGroup(row.materialId)),
-        rows: section.rows.flatMap((row) => {
-          const experience = experienceGroup(row.materialId);
-          return experience ? planExperience(experience, row.characters, this.inventory()) : [row];
-        }).map((row) => ({
-          ...row,
-          breakdown: hasBreakdown(row) ? row.breakdown : undefined,
-        })).sort((a, b) => this.compareMaterials(a.materialId, b.materialId)),
-      })),
-    })
-  ));
-  readonly experienceItemIds = new Set(EXPERIENCE_GROUPS.flatMap((group) => group.items.map((item) => item.id)));
+      sections: group.sections.map((section) => {
+        const sourceRows = section.rows.filter((row) => !this.activeCharacter() ||
+          row.characters.some((character) => character.id === this.activeCharacter()));
+        return {
+          ...section,
+          experienceTotals: sourceRows.filter((row) => experienceGroup(row.materialId)),
+          rows: sourceRows.flatMap((row) => {
+            const experience = experienceGroup(row.materialId);
+            return experience ? planExperience(experience, row.characters, this.inventory()) : [row];
+          }).map((row) => ({
+            ...row,
+            breakdown: hasBreakdown(row) ? row.breakdown : undefined,
+          })).filter((row) => this.showCompleted() || row.missing > 0 ||
+            this.experienceItemIds.has(row.materialId) || row.materialId === this.editingMaterial())
+            .sort((a, b) => this.compareMaterials(a.materialId, b.materialId)),
+        };
+      }).filter((section) => section.rows.length),
+    })).filter((group) => group.sections.length));
+  private readonly experienceItems = new Map(EXPERIENCE_GROUPS.flatMap((group) =>
+    group.items.map((item, index) => [item.id, { group, index }] as const)));
+  readonly experienceItemIds = new Set(this.experienceItems.keys());
 
   experienceName(id: string): string {
     if (id.endsWith(':weapon-exp')) return 'Weapon EXP';
@@ -81,8 +94,15 @@ export class PlannerMaterialsComponent {
     const b = materials.get(bId);
     const aName = a?.name ?? aId;
     const bName = b?.name ?? bId;
-    return (a?.family ?? aName.toLocaleLowerCase()).localeCompare(b?.family ?? bName.toLocaleLowerCase()) ||
-      (b?.tier ?? 0) - (a?.tier ?? 0) ||
+    const aExperience = this.experienceItems.get(aId);
+    const bExperience = this.experienceItems.get(bId);
+    const aFamily = aExperience ? materials.get(aExperience.group.items[0].id)?.family ?? aExperience.group.id :
+      a?.family ?? aName.toLocaleLowerCase();
+    const bFamily = bExperience ? materials.get(bExperience.group.items[0].id)?.family ?? bExperience.group.id :
+      b?.family ?? bName.toLocaleLowerCase();
+    return aFamily.localeCompare(bFamily) ||
+      (b?.tier ?? (bExperience ? bExperience.group.items.length - bExperience.index : 0)) -
+      (a?.tier ?? (aExperience ? aExperience.group.items.length - aExperience.index : 0)) ||
       aName.localeCompare(bName) ||
       aId.localeCompare(bId);
   }

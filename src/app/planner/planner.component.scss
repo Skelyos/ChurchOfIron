@@ -89,50 +89,47 @@
   color: #d5c7f5;
 }
 
-.planner-grid {
+.overview {
+  border: 1px solid var(--mat-sys-outline-variant, #494650);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mat-sys-surface-container, #333) 82%, transparent);
+}
+
+.overview > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+}
+
+.overview > summary span {
+  display: inline-block;
+  margin-left: 16px;
+  color: var(--mat-sys-on-surface-variant, #b9b6c4);
+  font-size: 0.85rem;
+}
+
+.planner-overview {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 18px;
+  padding: 0 12px 12px;
 }
 
-.goals-card {
-  grid-column: span 7;
-  order: 1;
+.planner-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 20px 0 12px;
 }
 
-.stamina-card {
-  grid-column: span 5;
-  order: 2;
-}
-
-.weapons-card {
-  grid-column: 1 / -1;
-  order: 3;
-}
-
-.events-card {
-  grid-column: 1 / -1;
-  order: 3;
-}
-
-.materials-card {
-  grid-column: 1 / -1;
-  order: 4;
+.planner-tabs .active {
+  background: color-mix(in srgb, var(--mat-sys-primary, #bd9bff) 20%, transparent);
 }
 
 @media (max-width: 800px) {
-  .planner-grid {
+  .planner-overview {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .goals-card,
-  .weapons-card,
-  .stamina-card,
-  .events-card,
-  .materials-card {
-    grid-column: auto;
   }
 }
 

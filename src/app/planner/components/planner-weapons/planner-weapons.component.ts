@@ -1,11 +1,13 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { isWeaponCompatible, WeaponDefinition, WeaponEntry } from '../../data/weapon-progression';
 import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
 
 @Component({
   selector: 'app-planner-weapons',
-  imports: [MatButtonModule],
+  imports: [MatButtonModule, MatIconModule, MatTooltipModule],
   templateUrl: './planner-weapons.component.html',
   styleUrls: ['../../planner-common.scss'],
 })

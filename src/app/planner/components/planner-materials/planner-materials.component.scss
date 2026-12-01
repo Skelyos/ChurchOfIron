@@ -1,5 +1,27 @@
 @use 'sass:math';
 
+.material-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.material-filters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.material-filters select {
+  max-width: 100%;
+  padding: 8px;
+  color: var(--mat-sys-on-surface, #f4f0fb);
+  background: var(--mat-sys-surface-container, #333);
+  border: 1px solid var(--mat-sys-outline-variant, #494650);
+  border-radius: 6px;
+}
+
 .material-section {
   margin-bottom: 24px;
 }
@@ -142,6 +164,7 @@
   flex-wrap: wrap;
   min-width: 0;
   gap: 6px;
+  padding: 0 12px 12px;
 }
 
 .material-characters span {

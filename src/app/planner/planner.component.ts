@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
@@ -19,7 +19,29 @@ import { StaminaSettingsModalComponent, StaminaSettingsModalData } from './modal
 import { MatIconModule } from '@angular/material/icon';
 import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
+import { ConfirmModalComponent, ConfirmModalData, ConfirmModalResult } from './modals/confirm-modal/confirm-modal.component';
 import { PlannerWeaponsComponent } from './components/planner-weapons/planner-weapons.component';
+
+const VIEW_KEY = 'planner-view-v1';
+const TABS = ['goals', 'weapons', 'materials'] as const;
+type PlannerTab = (typeof TABS)[number];
+
+interface PlannerView {
+  filter: GameId | 'all';
+  tab: PlannerTab;
+  overviewOpen: boolean;
+}
+
+function loadView(): PlannerView {
+  const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
+    if (saved.filter === 'all' || GAMES.some((game) => game.id === saved.filter)) view.filter = saved.filter;
+    if (TABS.includes(saved.tab)) view.tab = saved.tab;
+    if (typeof saved.overviewOpen === 'boolean') view.overviewOpen = saved.overviewOpen;
+  } catch { /* ignore unreadable preferences */ }
+  return view;
+}
 
 @Component({
   selector: 'app-planner',
@@ -45,7 +67,10 @@ export class PlannerComponent {
   readonly games = GAMES;
   readonly entities = this.catalog.entities;
   readonly catalogError = signal('');
-  readonly filter = signal<GameId | 'all'>('all');
+  private readonly savedView = loadView();
+  readonly filter = signal<GameId | 'all'>(this.savedView.filter);
+  readonly activeTab = signal<PlannerTab>(this.savedView.tab);
+  readonly overviewOpen = signal(this.savedView.overviewOpen);
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
@@ -63,6 +88,15 @@ export class PlannerComponent {
   readonly goalsByGame = computed(() => this.visibleGames().map((game) => ({
     game, goals: this.visibleGoals().filter((goal) => goal.game === game.id),
   })));
+
+  readonly materialCharacters = computed(() => {
+    const characters = new Map<string, string>();
+    for (const goal of this.visibleGoals()) {
+      const entity = this.entities().get(goal.entityId);
+      if (entity) characters.set(entity.id, entity.name);
+    }
+    return [...characters].map(([id, name]) => ({ id, name }));
+  });
 
   readonly totals = computed(() => this.store.requirementsFor(this.filter()));
 
@@ -93,7 +127,28 @@ export class PlannerComponent {
     this.visibleWeapons(), this.weaponCatalog.definitions(),
   ));
 
+  onTabKeydown(event: KeyboardEvent): void {
+    const tabs = ['goals', 'weapons', 'materials'] as const;
+    const current = tabs.indexOf(this.activeTab());
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (current + 1) % tabs.length; break;
+      case 'ArrowLeft': next = (current + tabs.length - 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    this.activeTab.set(tabs[next]);
+    const tabList = (event.currentTarget as HTMLElement).parentElement;
+    tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  }
+
   constructor() {
+    effect(() => {
+      const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen() };
+      try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
+    });
     const timer = setInterval(() => this.now.set(new Date()), 30000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     void this.loadCatalog();
@@ -168,8 +223,40 @@ export class PlannerComponent {
   deleteWeapon(weapon: WeaponInstance): void {
     const names = this.store.goals().filter((goal) => goal.weaponId === weapon.id)
       .map((goal) => this.entities().get(goal.entityId)?.name ?? goal.entityId);
-    if (names.length && !confirm(`Delete this weapon and detach it from: ${names.join(', ')}?`)) return;
-    this.store.removeWeapon(weapon.id);
+    const message = names.length
+      ? `Delete this weapon and detach it from: ${names.join(', ')}?`
+      : 'Delete this weapon?';
+    this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
+      data: { title: 'Delete weapon', message, confirmLabel: 'Delete' },
+      width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm weapon deletion',
+    }).afterClosed().subscribe((result) => {
+      if (result?.confirmed) this.store.removeWeapon(weapon.id);
+    });
+  }
+
+  deleteGoal(id: string): void {
+    const goal = this.store.goals().find((item) => item.id === id);
+    if (!goal) return;
+    const name = this.entities().get(goal.entityId)?.name ?? goal.entityId;
+    const weapon = goal.weaponId ? this.store.weapons().find((item) => item.id === goal.weaponId) : undefined;
+    const sharedWith = weapon ? this.store.goals().filter((item) => item.id !== id && item.weaponId === weapon.id).length : 0;
+    this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
+      data: {
+        title: 'Delete character',
+        message: `Delete ${name} and its material goals?`,
+        confirmLabel: 'Delete',
+        ...(weapon ? {
+          optionLabel: sharedWith
+            ? `Also delete the equipped weapon (shared with ${sharedWith} other ${sharedWith === 1 ? 'character' : 'characters'})`
+            : 'Also delete the equipped weapon',
+        } : {}),
+      },
+      width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm character deletion',
+    }).afterClosed().subscribe((result) => {
+      if (!result?.confirmed) return;
+      this.store.removeGoal(id);
+      if (weapon && result.option) this.store.removeWeapon(weapon.id);
+    });
   }
 
   openEventsDialog(event?: PlannerEvent): void {

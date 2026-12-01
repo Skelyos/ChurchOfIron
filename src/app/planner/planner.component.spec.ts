@@ -34,6 +34,7 @@ describe('planner dialogs', () => {
   let overlay: HTMLElement;
 
   beforeEach(async () => {
+    localStorage.removeItem('planner-view-v1');
     const entities = signal(new Map<string, PlannerEntity>());
     await TestBed.configureTestingModule({
       imports: [PlannerComponent],
@@ -123,6 +124,50 @@ describe('planner dialogs', () => {
     expect(bounds.right - buttons[buttons.length - 1].getBoundingClientRect().right).toBeLessThan(32);
   }
 
+  it('switches sections with accessible tabs and keeps collapsed warnings visible', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    component.store.addGoal(entity, { promotion: { current: 2, target: 1 } });
+    component.store.addGoal({ ...entity, id: 'zzz:unresolved' });
+    component.store.saveWeapon({
+      id: 'saved-weapon', entityId: 'zzz:unknown', game: 'zzz', currentLevel: 0, targetLevel: 1,
+      currentPromoted: false, targetPromoted: false,
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const goals = root.querySelector<HTMLButtonElement>('#goals-tab')!;
+    const weapons = root.querySelector<HTMLButtonElement>('#weapons-tab')!;
+    expect(goals.getAttribute('aria-selected')).toBe('true');
+    expect(root.querySelector<HTMLElement>('#weapons-panel')?.hidden).toBeTrue();
+    const goalRows = root.querySelectorAll<HTMLDetailsElement>('app-planner-goals details');
+    expect(goalRows.length).toBe(2);
+    expect(goalRows[0].open).toBeFalse();
+    expect(goalRows[0].querySelector('.warning-icon')?.getAttribute('aria-label')).toContain('excluded from totals');
+    expect(goalRows[1].querySelector('.warning-icon')?.getAttribute('aria-label')).toContain('costs are unavailable');
+    goalRows[0].querySelector('summary')!.click();
+    expect(goalRows[0].open).toBeTrue();
+    expect(goalRows[0].querySelector('button')?.textContent).toContain('Edit build');
+
+    goals.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(weapons.getAttribute('aria-selected')).toBe('true');
+    expect(root.querySelector<HTMLElement>('#goals-panel')?.hidden).toBeTrue();
+    expect(root.querySelector<HTMLElement>('#weapons-panel')?.hidden).toBeFalse();
+    const weapon = root.querySelector<HTMLElement>('app-planner-weapons .detail-card')!;
+    expect(weapon.querySelector('details')).toBeNull();
+    const editWeapon = spyOn(component, 'openWeaponDialog');
+    const deleteWeapon = spyOn(component, 'deleteWeapon');
+    const buttons = weapon.querySelectorAll<HTMLButtonElement>('button');
+    expect(buttons.length).toBe(2);
+    buttons[0].click();
+    buttons[1].click();
+    expect(editWeapon).toHaveBeenCalledWith(component.store.weapons()[0]);
+    expect(deleteWeapon).toHaveBeenCalledWith(component.store.weapons()[0]);
+    expect(weapon.querySelector('.warning-icon')?.getAttribute('aria-label')).toContain('costs are omitted');
+    fixture.destroy();
+  });
+
   it('loads weapon catalogs without any character goals and does not wait for other games', fakeAsync(() => {
     const catalog = TestBed.inject(CatalogService);
     spyOn(catalog, 'load').and.callFake((game) => game === 'endfield'
@@ -151,7 +196,7 @@ describe('planner dialogs', () => {
     flushMicrotasks();
     weaponModal().game.set('wuwa');
     weaponModal().select(lowEntry);
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(weaponModal().draft()?.targetLevel).toBe(70);
     expect(overlay.querySelector<HTMLInputElement>('input[aria-label="Target level"]')?.max ??
@@ -209,6 +254,23 @@ describe('planner dialogs', () => {
     }
   }));
 
+  it('remembers the game filter, selected tab and Events & stamina state', () => {
+    const first = TestBed.createComponent(PlannerComponent);
+    first.detectChanges();
+    first.componentInstance.filter.set('wuwa');
+    first.componentInstance.activeTab.set('materials');
+    first.componentInstance.overviewOpen.set(true);
+    first.detectChanges();
+    first.destroy();
+
+    const second = TestBed.createComponent(PlannerComponent);
+    second.detectChanges();
+    expect(second.componentInstance.filter()).toBe('wuwa');
+    expect(second.componentInstance.activeTab()).toBe('materials');
+    expect(second.nativeElement.querySelector('details.overview').open).toBeTrue();
+    second.destroy();
+  });
+
   it('creates a weapon with a character, shares it, and confirms deletion without losing characters', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
@@ -250,14 +312,65 @@ describe('planner dialogs', () => {
     expect(component.store.weapons().length).toBe(1);
     expect(component.store.requirementsFor('zzz').find((row) => row.materialId === 'zzz:1')?.required).toBe(20);
 
-    const confirmation = spyOn(window, 'confirm').and.returnValue(false);
     component.deleteWeapon(component.store.weapons()[0]);
-    expect(confirmation).toHaveBeenCalledWith('Delete this weapon and detach it from: Test character, Test character?');
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.textContent).toContain('Delete this weapon and detach it from: Test character, Test character?');
+    clickText(overlay, 'Cancel');
+    tick(500);
     expect(component.store.weapons().length).toBe(1);
-    confirmation.and.returnValue(true);
     component.deleteWeapon(component.store.weapons()[0]);
+    tick(500);
+    fixture.detectChanges();
+    clickText(overlay, 'Delete');
+    tick(500);
     expect(component.store.weapons()).toEqual([]);
     expect(component.store.goals().every((goal) => !goal.weaponId)).toBeTrue();
+    fixture.destroy();
+  }));
+
+  it('confirms character deletion and only deletes the weapon when the checkbox is ticked', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.openWeaponDialog();
+    flushMicrotasks();
+    weaponModal().select(weaponEntry);
+    flushMicrotasks();
+    weaponModal().save();
+    tick(500);
+    const weaponId = component.store.weapons()[0].id;
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    component.store.addGoal(entity, undefined, weaponId);
+    component.store.addGoal(entity, undefined, weaponId);
+    const [first, second] = component.store.goals().map((goal) => goal.id);
+
+    component.deleteGoal(first);
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.textContent).toContain('Delete Test character and its material goals?');
+    expect(overlay.querySelector<HTMLInputElement>('mat-checkbox input')?.checked).toBeFalse();
+    clickText(overlay, 'Cancel');
+    tick(500);
+    expect(component.store.goals().length).toBe(2);
+
+    component.deleteGoal(first);
+    tick(500);
+    fixture.detectChanges();
+    clickText(overlay, 'Delete');
+    tick(500);
+    expect(component.store.goals().map((goal) => goal.id)).toEqual([second]);
+    expect(component.store.weapons().length).toBe(1);
+
+    component.deleteGoal(second);
+    tick(500);
+    fixture.detectChanges();
+    overlay.querySelector<HTMLInputElement>('mat-checkbox input')?.click();
+    fixture.detectChanges();
+    clickText(overlay, 'Delete');
+    tick(500);
+    expect(component.store.goals()).toEqual([]);
+    expect(component.store.weapons()).toEqual([]);
     fixture.destroy();
   }));
 
@@ -294,7 +407,8 @@ describe('planner dialogs', () => {
       ...weaponDefinition, costsUnavailable: 'Costs cannot be verified.',
     }]]));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Costs cannot be verified.');
+    expect(fixture.nativeElement.querySelector('app-planner-weapons .warning-icon')
+      .getAttribute('aria-label')).toContain('Costs cannot be verified.');
     expect(component.totalsByGame()).toEqual([]);
     fixture.destroy();
   }));
@@ -303,13 +417,13 @@ describe('planner dialogs', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector('[role="dialog"]')).toBeTruthy();
     const characterButton = overlay.querySelector<HTMLButtonElement>('.catalog-entry');
     expect(characterButton).not.toBeNull();
     characterButton?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expectDialogActions(['Cancel', 'Back', 'Add goal']);
     const component = fixture.componentInstance;
@@ -320,10 +434,10 @@ describe('planner dialogs', () => {
     expect(component.store.goals()).toEqual([]);
 
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     characterModal().setDraftRange('promotion', 'current', 2, 2);
     characterModal().setDraftRange('promotion', 'target', 1, 2);
@@ -340,7 +454,7 @@ describe('planner dialogs', () => {
     expect(component.store.requirementsFor('zzz')[0].required).toBe(2);
 
     clickText(fixture.nativeElement, 'Edit build');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     characterModal().setDraftRange('promotion', 'target', 2, 2);
     characterModal().saveCharacter();
@@ -364,10 +478,10 @@ describe('planner dialogs', () => {
     ]));
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     const levelInputs = overlay.querySelectorAll<HTMLInputElement>('.range-row:first-of-type input');
     expect(levelInputs[0].value).toBe('1');
@@ -381,6 +495,8 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.detectChanges();
     expect(component.store.goals()[0].ranges['character-level']).toEqual({ current: 0, target: 2 });
+    (fixture.nativeElement.querySelector('.material-filters input[type="checkbox"]') as HTMLInputElement).click();
+    fixture.detectChanges();
     const cards = Array.from(fixture.nativeElement.querySelectorAll('.material-card')) as HTMLElement[];
     expect(cards.filter((card) => card.textContent?.includes('Investigator Log')).length).toBe(3);
     const card = cards.find((item) => item.textContent?.includes('Trainee Investigator Log'))!;
@@ -399,7 +515,7 @@ describe('planner dialogs', () => {
     expect(component.store.requirementsFor('zzz').find((row) => row.materialId === 'zzz:1')?.required).toBe(7);
     const editButtons = fixture.nativeElement.querySelectorAll('.goal-actions button:first-child') as NodeListOf<HTMLButtonElement>;
     editButtons[1].click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(characterModal().draftRanges()['character-level']).toEqual({ current: 0, target: 0 });
     clickText(overlay, 'Save build');
@@ -422,10 +538,10 @@ describe('planner dialogs', () => {
     component.catalog.entities.set(new Map([[entity.id, leveledEntity]]));
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
 
     const rows = overlay.querySelectorAll<HTMLElement>('.range-row');
@@ -453,7 +569,7 @@ describe('planner dialogs', () => {
     expect(fixture.nativeElement.textContent).toContain('Basic skill: Level 2 → Level 4');
 
     clickText(fixture.nativeElement, 'Edit build');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     const editedSkill = overlay.querySelectorAll<HTMLElement>('.range-row')[1].querySelectorAll<HTMLInputElement>('input');
     expect([editedSkill[0].value, editedSkill[1].value]).toEqual(['2', '4']);
@@ -498,7 +614,7 @@ describe('planner dialogs', () => {
     expect(combat.textContent).toContain('Missing 1');
     expect(carrier.textContent).toContain('Missing 1');
     clickText(fixture.nativeElement, 'Edit build');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     const inputs = overlay.querySelectorAll<HTMLInputElement>('.range-row:first-of-type input');
     expect(inputs[0].value).toBe('59');
@@ -516,7 +632,7 @@ describe('planner dialogs', () => {
     }));
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
     clickText(overlay, 'Cancel');
@@ -524,7 +640,7 @@ describe('planner dialogs', () => {
     clickText(fixture.nativeElement, 'Add character');
     flushMicrotasks();
     finishLoad(entity);
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(characterModal().selectedEntity()).toBeNull();
     expect(overlay.querySelector('.catalog-entry')).toBeTruthy();
@@ -540,7 +656,7 @@ describe('planner dialogs', () => {
     component.filter.set('wuwa');
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Manage events');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Manage events');
     expect(eventsModal().eventGame()).toBe('wuwa');
@@ -571,7 +687,7 @@ describe('planner dialogs', () => {
     expect(eventCard.textContent).toContain('Event');
     expect(eventCard.textContent).toContain('UTC');
     clickText(eventCard, 'Edit');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     checkKeepOpen();
     expect(eventsModal().eventDraft.startsAt).toBe('2026-07-19T10:00:00.000');
@@ -596,7 +712,7 @@ describe('planner dialogs', () => {
     clickText(fixture.nativeElement.querySelector('.event-card'), 'Delete');
     expect(component.store.events()).toEqual([]);
     clickText(fixture.nativeElement, 'Manage events');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     checkKeepOpen();
     selectEventGame('Zenless Zone Zero');
@@ -617,7 +733,7 @@ describe('planner dialogs', () => {
     component.filter.set('wuwa');
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Manage events');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(eventsModal().eventGame()).toBe('wuwa');
     selectEventGame('Zenless Zone Zero');
@@ -632,7 +748,7 @@ describe('planner dialogs', () => {
     const component = fixture.componentInstance;
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Manage events');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector<HTMLInputElement>('mat-checkbox input')?.checked).toBeFalse();
     eventsModal().saveEvent();
@@ -649,7 +765,7 @@ describe('planner dialogs', () => {
     expect(fixture.nativeElement.querySelector('.event-card')?.textContent).toContain('New event');
     expect(fixture.nativeElement.textContent).toContain('Event saved.');
     clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     eventsModal().eventDraft.name = 'Updated event';
     eventsModal().saveEvent();
@@ -683,24 +799,24 @@ describe('planner dialogs', () => {
     const component = fixture.componentInstance;
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add character');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     checkKeepOpen();
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     clickText(overlay, 'Add goal');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector('[role="dialog"]')).toBeTruthy();
     expect(component.store.goals().length).toBe(1);
     expect(characterModal().selectedEntity()).toBeNull();
     expect(overlay.textContent).toContain('Goal added.');
     overlay.querySelector<HTMLButtonElement>('.catalog-entry')?.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     clickText(overlay, 'Add goal');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(component.store.goals().length).toBe(2);
     expect(overlay.querySelector('[role="dialog"]')).toBeTruthy();
@@ -708,13 +824,13 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Edit build');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector<HTMLInputElement>('mat-checkbox input')?.checked).toBeFalse();
     checkKeepOpen();
     characterModal().setDraftRange('promotion', 'target', 1, 2);
     clickText(overlay, 'Save build');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(component.store.goals().length).toBe(2);
     expect(component.store.goals()[0].ranges['promotion'].target).toBe(1);
@@ -735,7 +851,7 @@ describe('planner dialogs', () => {
     });
     fixture.detectChanges();
     clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expect(eventsModal().eventDraft.startsAt).toBe('2026-07-19T10:15:01.250');
     expect(eventsModal().eventDraft.endsAt).toBe('2026-07-19T11:15:01.250');
@@ -801,7 +917,7 @@ describe('planner dialogs', () => {
     const button: HTMLButtonElement = fixture.nativeElement.querySelector('[aria-label="Stamina settings"]');
     expect(button).toBeTruthy();
     button.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     expectDialogActions(['Cancel', 'Save settings']);
     expect(overlay.querySelectorAll('input').length).toBe(6);
@@ -817,7 +933,7 @@ describe('planner dialogs', () => {
     expect(component.staminaMax('endfield')).toBe(125);
 
     button.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     const level = overlay.querySelector<HTMLInputElement>('[aria-label="Arknights: Endfield Authority Level"]');
     if (!level) throw new Error('Authority Level input not found');
@@ -842,7 +958,7 @@ describe('planner dialogs', () => {
     expect(component.timeToReady('wuwa')).toBe('1d');
 
     button.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     staminaModal().draft.endfield.max = 400;
     clickText(overlay, 'Save settings');
@@ -851,7 +967,7 @@ describe('planner dialogs', () => {
     expect(component.timeToReady('endfield')).toBe('2d');
 
     button.click();
-    flushMicrotasks();
+    tick(500);
     fixture.detectChanges();
     staminaModal().draft.endfield.level = 61;
     staminaModal().save();
@@ -925,7 +1041,7 @@ describe('planner dialogs', () => {
     expect(fixture.nativeElement.querySelector('.material-card').textContent).toContain('No icon');
     component.filter.set('zzz');
     fixture.detectChanges();
-    clickText(fixture.nativeElement.querySelector('.goal-card'), 'Remove');
+    component.store.removeGoal(component.store.goals().find((goal) => goal.game === 'zzz')!.id);
     fixture.detectChanges();
     expect(component.totalsByGame()[0].sections[0].rows[0].required).toBe(4);
     fixture.destroy();
@@ -970,6 +1086,8 @@ describe('planner dialogs', () => {
       core: { current: 0, target: 1 },
       'skill:basic': { current: 0, target: 1 },
     });
+    fixture.detectChanges();
+    (root.querySelector('.material-filters input[type="checkbox"]') as HTMLInputElement).click();
     fixture.detectChanges();
 
     const group = component.totalsByGame()[0];

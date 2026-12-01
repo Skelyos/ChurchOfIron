@@ -1,13 +1,18 @@
 @for (weapon of weapons(); track weapon.id) {
-  <div class="detail-card">
-    <strong>{{ name(weapon) }}</strong>
-    <span> · {{ gameName(weapon) }} · Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}</span>
-    <p>Attached: {{ attachments(weapon).length ? attachments(weapon).join(', ') : 'None' }}</p>
-    @if (!available(weapon)) {
-      <p class="error-message" role="alert">{{ unavailableReason(weapon) }} Saved data is preserved.</p>
-    }
+  <div class="detail-card compact-entry">
+    <div class="weapon-heading">
+      <strong>{{ name(weapon) }}</strong>
+      <span>{{ gameName(weapon) }} · Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}</span>
+      <span>Attached: {{ attachments(weapon).length ? attachments(weapon).join(', ') : 'None' }}</span>
+      @if (!available(weapon)) {
+        <span class="warning-icon" tabindex="0" [matTooltip]="unavailableReason(weapon) + ' Saved data is preserved.'"
+          [attr.aria-label]="'Warning: ' + unavailableReason(weapon) + ' Saved data is preserved.'">
+          <mat-icon aria-hidden="true">info</mat-icon>
+        </span>
+      }
+    </div>
     <button mat-button type="button" (click)="edit.emit(weapon)">Edit weapon</button>
-    <button mat-button type="button" (click)="remove.emit(weapon)">Delete weapon</button>
+    <button mat-button color="warn" type="button" (click)="remove.emit(weapon)">Delete weapon</button>
   </div>
 } @empty {
   <p class="empty-state">No saved weapons for this filter.</p>

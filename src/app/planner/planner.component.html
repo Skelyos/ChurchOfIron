@@ -37,19 +37,50 @@
   }
   @if (weaponError()) { <p class="error-message" role="alert">{{ weaponError() }}</p> }
 
-  <div class="planner-grid">
-    <app-planner-panel class="goals-card" heading="Goals" subtitle="Character builds by game.">
+  <details class="overview" [open]="overviewOpen()" (toggle)="overviewOpen.set($any($event.target).open)">
+    <summary>
+      <strong>Events &amp; stamina</strong>
+      <span>{{ eventDisplays().length }} events</span>
+      @for (row of staminaDisplays(); track row.game.id) {
+        <span>{{ row.game.staminaName }}: {{ row.current }}/{{ row.max }}</span>
+      }
+    </summary>
+    <div class="planner-overview">
+      <app-planner-panel class="events-card" heading="Events" subtitle="Manual events shown in UTC.">
+        <app-planner-events [events]="eventDisplays()"
+          (edit)="openEventsDialog($event)" (remove)="store.removeEvent($event)" />
+      </app-planner-panel>
+
+      <app-planner-panel class="stamina-card" heading="Stamina"
+        subtitle="Track current energy and estimate when it will reach full capacity.">
+        <button panel-actions mat-icon-button type="button" aria-label="Stamina settings" (click)="openStaminaSettings()">
+          <mat-icon>settings</mat-icon>
+        </button>
+        <app-planner-stamina [rows]="staminaDisplays()" (currentChange)="store.setStamina($event.game, $event.value)" />
+      </app-planner-panel>
+    </div>
+  </details>
+
+  <div class="planner-tabs" role="tablist" aria-label="Planner sections">
+    <button mat-button type="button" role="tab" id="goals-tab" aria-controls="goals-panel"
+      [class.active]="activeTab() === 'goals'" [attr.aria-selected]="activeTab() === 'goals'"
+      [attr.tabindex]="activeTab() === 'goals' ? 0 : -1" (click)="activeTab.set('goals')" (keydown)="onTabKeydown($event)">Goals</button>
+    <button mat-button type="button" role="tab" id="weapons-tab" aria-controls="weapons-panel"
+      [class.active]="activeTab() === 'weapons'" [attr.aria-selected]="activeTab() === 'weapons'"
+      [attr.tabindex]="activeTab() === 'weapons' ? 0 : -1" (click)="activeTab.set('weapons')" (keydown)="onTabKeydown($event)">Weapons</button>
+    <button mat-button type="button" role="tab" id="materials-tab" aria-controls="materials-panel"
+      [class.active]="activeTab() === 'materials'" [attr.aria-selected]="activeTab() === 'materials'"
+      [attr.tabindex]="activeTab() === 'materials' ? 0 : -1" (click)="activeTab.set('materials')" (keydown)="onTabKeydown($event)">Materials</button>
+  </div>
+
+  <div role="tabpanel" id="goals-panel" aria-labelledby="goals-tab" [hidden]="activeTab() !== 'goals'">
+    <app-planner-panel heading="Goals" subtitle="Character builds by game.">
       <app-planner-goals [groups]="goalsByGame()" [entities]="entities()" [weapons]="store.weapons()" [weaponEntries]="weaponCatalog.entries()"
-        (edit)="openCharacterDialog($event)" (remove)="store.removeGoal($event)" />
+        (edit)="openCharacterDialog($event)" (remove)="deleteGoal($event)" />
     </app-planner-panel>
-
-    <app-planner-panel class="materials-card" heading="Materials" subtitle="Materials grouped by progression, including saved weapons.">
-      <app-planner-materials [groups]="totalsByGame()" [materials]="catalog.materials()" [inventory]="store.inventory()"
-        [unresolvedInventory]="unresolvedInventory()"
-        (inventoryChange)="store.setInventory($event.materialId, $event.amount)" />
-    </app-planner-panel>
-
-    <app-planner-panel class="weapons-card" heading="Weapons" subtitle="Saved weapon instances, including unattached copies.">
+  </div>
+  <div role="tabpanel" id="weapons-panel" aria-labelledby="weapons-tab" [hidden]="activeTab() !== 'weapons'">
+    <app-planner-panel heading="Weapons" subtitle="Saved weapon instances, including unattached copies.">
       @for (game of visibleGames(); track game.id) {
         <p>{{ game.name }}: {{ weaponCatalog.status()[game.id] }}</p>
       }
@@ -58,18 +89,12 @@
         [definitions]="weaponCatalog.definitions()" [goals]="store.goals()" [entities]="entities()"
         (edit)="openWeaponDialog($event)" (remove)="deleteWeapon($event)" />
     </app-planner-panel>
-
-    <app-planner-panel class="events-card" heading="Events" subtitle="Manual events shown in UTC.">
-      <app-planner-events [events]="eventDisplays()"
-        (edit)="openEventsDialog($event)" (remove)="store.removeEvent($event)" />
-    </app-planner-panel>
-
-    <app-planner-panel class="stamina-card" heading="Stamina"
-      subtitle="Track current energy and estimate when it will reach full capacity.">
-      <button panel-actions mat-icon-button type="button" aria-label="Stamina settings" (click)="openStaminaSettings()">
-        <mat-icon>settings</mat-icon>
-      </button>
-      <app-planner-stamina [rows]="staminaDisplays()" (currentChange)="store.setStamina($event.game, $event.value)" />
+  </div>
+  <div role="tabpanel" id="materials-panel" aria-labelledby="materials-tab" [hidden]="activeTab() !== 'materials'">
+    <app-planner-panel heading="Materials" subtitle="Materials grouped by progression, including saved weapons.">
+      <app-planner-materials [groups]="totalsByGame()" [materials]="catalog.materials()" [inventory]="store.inventory()"
+        [characters]="materialCharacters()" [unresolvedInventory]="unresolvedInventory()"
+        (inventoryChange)="store.setInventory($event.materialId, $event.amount)" />
     </app-planner-panel>
   </div>
 </main>

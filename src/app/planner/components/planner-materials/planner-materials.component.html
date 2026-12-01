@@ -1,5 +1,29 @@
+<div class="material-filters">
+  <label>
+    Character
+    <select [ngModel]="activeCharacter()" (ngModelChange)="selectedCharacter.set($event)">
+      <option value="">All characters and weapons</option>
+      @for (character of characters(); track character.id) {
+        <option [value]="character.id">{{ character.name }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    <input type="checkbox" [ngModel]="showCompleted()" (ngModelChange)="showCompleted.set($event)" />
+    Show completed materials
+  </label>
+</div>
+@if (activeCharacter()) {
+  <p class="muted">Showing materials used by this character. Requirements and owned inventory remain shared across all visible goals and weapons.</p>
+}
 @if (!groups().length) {
   <p class="empty-state">No material totals available. Unresolved goals are not included.</p>
+} @else if (!displayGroups().length) {
+  @if (showCompleted()) {
+    <p class="empty-state">No materials match this character filter.</p>
+  } @else {
+    <p class="empty-state">No missing materials for this filter. Show completed materials to see all requirements and edit their owned amounts.</p>
+  }
 }
 @for (group of displayGroups(); track group.game.id) {
   <h3>{{ group.game.name }}</h3>
@@ -38,6 +62,15 @@
               <span>Missing <strong>{{ row.missing | number }}</strong></span>
               <span>{{ experienceItemIds.has(row.materialId) ? 'Suggested' : 'Required' }} <strong>{{ row.required | number }}</strong></span>
             </div>
+            <div class="material-details">
+              <mat-form-field appearance="outline" class="compact-field inventory-field">
+                <mat-label>Owned</mat-label>
+                <input matInput type="number" min="0" [ngModel]="row.owned"
+                  [attr.aria-label]="'Owned ' + materialName(row.materialId)"
+                  (focus)="editingMaterial.set(row.materialId)" (blur)="editingMaterial.set('')"
+                  (ngModelChange)="setInventory(row.materialId, $event)" />
+              </mat-form-field>
+            </div>
             @if (row.breakdown?.length) {
               <div class="material-breakdown" aria-label="Requirements by section">
                 @for (part of row.breakdown; track part.sectionId) {
@@ -45,19 +78,13 @@
                 }
               </div>
             }
-            <div class="material-details">
-              <mat-form-field appearance="outline" class="compact-field inventory-field">
-                <mat-label>Owned</mat-label>
-                <input matInput type="number" min="0" [ngModel]="row.owned"
-                  [attr.aria-label]="'Owned ' + materialName(row.materialId)"
-                  (ngModelChange)="setInventory(row.materialId, $event)" />
-              </mat-form-field>
-              <div class="material-characters" aria-label="Character requirements">
+            @if (row.characters.length) {
+              <div class="material-characters" aria-label="Requirements by character or weapon">
                 @for (character of row.characters; track character.id) {
                   <span>{{ character.name }} <strong>×{{ character.required | number }}</strong></span>
                 }
               </div>
-            </div>
+            }
           </article>
         }
       </div>

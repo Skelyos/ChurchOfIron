@@ -1,0 +1,12 @@
+<h2 mat-dialog-title class="dialog-title">{{ data.title }}</h2>
+<mat-dialog-content>
+  <p>{{ data.message }}</p>
+  @if (data.optionLabel) {
+    <mat-checkbox [checked]="option()" (change)="option.set($event.checked)">{{ data.optionLabel }}</mat-checkbox>
+  }
+</mat-dialog-content>
+<mat-dialog-actions class="dialog-actions">
+  <button mat-button type="button" [mat-dialog-close]="{ confirmed: false, option: false }">Cancel</button>
+  <button mat-flat-button class="dialog-positive" type="button"
+    [mat-dialog-close]="{ confirmed: true, option: option() }">{{ data.confirmLabel }}</button>
+</mat-dialog-actions>
