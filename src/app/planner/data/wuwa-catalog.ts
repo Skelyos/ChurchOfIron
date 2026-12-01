@@ -2,6 +2,7 @@ import { Material, MaterialCost, PlannerEntity, UpgradePath } from '../models/pl
 import { wuwaLevelPath } from './character-experience';
 import { CatalogEntry, array, numericId, object, text } from './catalog-common';
 import { materialFamily, materialTier } from './material-metadata';
+import { WeaponDefinition, WeaponEntry } from './weapon-progression';
 
 function wuwaCost(value: unknown): MaterialCost {
   const cost: MaterialCost = {};
@@ -21,6 +22,7 @@ export function parseWuwaIndex(value: unknown): CatalogEntry[] {
     return {
       id: `wuwa:${numericId(item['Id'])}`, game: 'wuwa', name: text(item['Name']), beta: false,
       attributes: [text(object(item['Element'])['Name']), text(object(item['WeaponType'])['Name']), `${item['QualityId']} star`],
+      ...(object(item['WeaponType'])['Id'] !== undefined ? { weaponType: String(object(item['WeaponType'])['Id']) } : {}),
     };
   });
 }
@@ -74,4 +76,63 @@ export function parseWuwaDetail(entry: CatalogEntry, value: unknown): PlannerEnt
   }
   if (!paths.length) throw new Error('Character has no supported progression data');
   return { ...entry, kind: 'character', paths, coverage: 'Character level, ascension, skills and stat nodes.' };
+}
+
+function weaponAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Invalid weapon cost');
+  }
+  return value;
+}
+
+function addWeaponCost(cost: MaterialCost, id: string, value: unknown): void {
+  const count = weaponAmount(value);
+  if (count) cost[id] = (cost[id] ?? 0) + count;
+}
+
+export function parseWuwaWeaponEntries(value: unknown): WeaponEntry[] {
+  return array(object(value)['weapons']).map((raw) => {
+    const item = object(raw);
+    return {
+      id: `wuwa:weapon:${numericId(item['Id'])}`, game: 'wuwa', name: text(item['Name']),
+      type: String(weaponAmount(item['Type'])),
+      ...(typeof item['QualityId'] === 'number' && Number.isInteger(item['QualityId']) &&
+        item['QualityId'] >= 1 && item['QualityId'] <= 5 ? { rarity: item['QualityId'] } : {}),
+    };
+  });
+}
+
+export function parseWuwaWeapon(entry: WeaponEntry, value: unknown, levels: unknown): WeaponDefinition {
+  const data = object(value);
+  if (`wuwa:weapon:${numericId(data['ItemId'])}` !== entry.id) throw new Error('Weapon ID mismatch');
+  const rarity = data['QualityId'];
+  if (typeof rarity !== 'number' || !Number.isInteger(rarity) || rarity < 1 || rarity > 5 ||
+      (entry.rarity !== undefined && entry.rarity !== rarity)) {
+    throw new Error('Invalid weapon rarity');
+  }
+  const maxLevel = rarity <= 2 ? 70 : 90;
+  const levelId = weaponAmount(data['LevelId']);
+  const rows = array(levels).map(object).filter((row) => row['LevelId'] === levelId);
+  const levelCosts = Array.from({ length: maxLevel - 1 }, (_, index) => {
+    const row = rows.find((item) => item['Level'] === index + 1);
+    if (!row) throw new Error('Missing weapon level data');
+    const exp = weaponAmount(row['Exp']);
+    if (!exp) throw new Error('Missing weapon EXP');
+    return { 'wuwa:weapon-exp': exp, 'wuwa:2': exp * 0.4 };
+  });
+  const promotions = array(data['Breaches']).map(object)
+    .filter((row) => weaponAmount(row['LevelLimit']) < maxLevel).map((row) => {
+    const cost: MaterialCost = {};
+    for (const raw of array(row['Consume'])) {
+      const item = object(raw);
+      addWeaponCost(cost, `wuwa:${numericId(item['Key'])}`, item['Value']);
+    }
+    addWeaponCost(cost, 'wuwa:2', row['GoldConsume']);
+    return { level: weaponAmount(row['LevelLimit']), cost };
+  }).filter((row) => Object.keys(row.cost).length).sort((a, b) => a.level - b.level);
+  const expectedPromotions = maxLevel === 70 ? '20,40,50,60' : '20,40,50,60,70,80';
+  if (promotions.map((promotion) => promotion.level).join(',') !== expectedPromotions) {
+    throw new Error('Invalid weapon ascension data');
+  }
+  return { ...entry, minimumLevel: 1, levelCosts, promotions };
 }

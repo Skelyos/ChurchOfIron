@@ -2,7 +2,7 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
-import { GAMES, GameId, Goal, PlannerEvent, StaminaConfig } from './models/planner.model';
+import { GAMES, GameId, Goal, PlannerEvent, StaminaConfig, WeaponInstance } from './models/planner.model';
 import { PlannerStore } from './services/planner-store';
 import { CatalogService } from './services/catalog-service';
 import { aggregateMaterialGroups } from './services/material-aggregation';
@@ -17,6 +17,9 @@ import { CharacterModalComponent, CharacterModalData } from './modals/character-
 import { EventsModalComponent, EventsModalData } from './modals/events-modal/events-modal.component';
 import { StaminaSettingsModalComponent, StaminaSettingsModalData } from './modals/stamina-settings-modal/stamina-settings-modal.component';
 import { MatIconModule } from '@angular/material/icon';
+import { WeaponCatalog } from './services/weapon-catalog';
+import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
+import { PlannerWeaponsComponent } from './components/planner-weapons/planner-weapons.component';
 
 @Component({
   selector: 'app-planner',
@@ -28,6 +31,7 @@ import { MatIconModule } from '@angular/material/icon';
     PlannerEventsComponent,
     PlannerMaterialsComponent,
     PlannerStaminaComponent,
+    PlannerWeaponsComponent,
     MatIconModule,
   ],
   templateUrl: './planner.component.html',
@@ -36,6 +40,7 @@ import { MatIconModule } from '@angular/material/icon';
 export class PlannerComponent {
   readonly store = inject(PlannerStore);
   readonly catalog = inject(CatalogService);
+  readonly weaponCatalog = inject(WeaponCatalog);
   private readonly dialog = inject(MatDialog);
   readonly games = GAMES;
   readonly entities = this.catalog.entities;
@@ -43,11 +48,14 @@ export class PlannerComponent {
   readonly filter = signal<GameId | 'all'>('all');
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
+  readonly weaponError = signal('');
   private eventDialogVersion = 0;
 
   readonly visibleGoals = computed(() =>
     this.store.goals().filter((g) => this.filter() === 'all' || g.game === this.filter()),
   );
+  readonly visibleWeapons = computed(() =>
+    this.store.weapons().filter((weapon) => this.filter() === 'all' || weapon.game === this.filter()));
 
   readonly visibleGames = computed(() =>
     this.games.filter((game) => this.filter() === 'all' || game.id === this.filter()));
@@ -82,6 +90,7 @@ export class PlannerComponent {
 
   readonly totalsByGame = computed<MaterialGroup[]>(() => aggregateMaterialGroups(
     this.visibleGames(), this.visibleGoals(), this.entities(), this.store.inventory(),
+    this.visibleWeapons(), this.weaponCatalog.definitions(),
   ));
 
   constructor() {
@@ -91,17 +100,31 @@ export class PlannerComponent {
   }
 
   async loadCatalog(): Promise<void> {
-    await Promise.all([this.catalog.load('zzz'), this.catalog.load('wuwa'), this.catalog.load('endfield')]);
-    for (const goal of this.store.goals()) {
-      const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
-      if (entry) {
+    this.weaponError.set('');
+    await Promise.all(this.games.map(async (game) => {
+      await this.catalog.load(game.id);
+      const restoreGoals = this.store.goals().filter((item) => item.game === game.id).map(async (goal) => {
+        const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
+        if (entry) {
+          try {
+            await this.catalog.loadEntity(entry);
+          } catch (error) {
+            this.catalogError.set(`Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      });
+      await this.weaponCatalog.load(game.id);
+      for (const weapon of this.store.weapons().filter((item) => item.game === game.id)) {
+        const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === weapon.game);
+        if (!entry) continue;
         try {
-          await this.catalog.loadEntity(entry);
+          await this.weaponCatalog.loadDefinition(entry);
         } catch (error) {
-          this.catalogError.set(`Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+          this.weaponError.set(`Some weapon costs are unavailable: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-    }
+      await Promise.all(restoreGoals);
+    }));
   }
 
   gameName(id: GameId): string {
@@ -114,15 +137,39 @@ export class PlannerComponent {
       goal,
       entity: goal ? this.entities().get(goal.entityId) : undefined,
       reloadCatalog: () => this.loadCatalog(),
-      save: (id, entity, ranges) => {
-        if (id) this.store.setGoalRanges(id, ranges);
-        else this.store.addGoal(entity, ranges);
+      save: (id, entity, ranges, weapon, weaponId) => {
+        if (weapon) this.store.saveWeapon(weapon);
+        if (id) {
+          this.store.setGoalRanges(id, ranges);
+          this.store.setGoalWeapon(id, weaponId);
+        } else this.store.addGoal(entity, ranges, weaponId);
       },
     };
     this.dialog.open(CharacterModalComponent, {
       data, width: '760px', maxWidth: '95vw', maxHeight: '90vh',
       ariaLabel: goal ? 'Edit character build' : 'Add character',
     });
+  }
+
+  openWeaponDialog(instance?: WeaponInstance): void {
+    const filter = this.filter();
+    const data: WeaponModalData = {
+      ...(instance ? { instance, game: instance.game } : filter === 'all' ? {} : { game: filter }),
+      restrictCompatibility: false, allowSaved: false,
+    };
+    this.dialog.open<WeaponModalComponent, WeaponModalData, WeaponInstance>(WeaponModalComponent, {
+      data, width: '760px', maxWidth: '95vw', maxHeight: '90vh',
+      ariaLabel: instance ? 'Edit weapon' : 'Add weapon',
+    }).afterClosed().subscribe((weapon) => {
+      if (weapon) this.store.saveWeapon(weapon);
+    });
+  }
+
+  deleteWeapon(weapon: WeaponInstance): void {
+    const names = this.store.goals().filter((goal) => goal.weaponId === weapon.id)
+      .map((goal) => this.entities().get(goal.entityId)?.name ?? goal.entityId);
+    if (names.length && !confirm(`Delete this weapon and detach it from: ${names.join(', ')}?`)) return;
+    this.store.removeWeapon(weapon.id);
   }
 
   openEventsDialog(event?: PlannerEvent): void {

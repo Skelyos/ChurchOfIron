@@ -1,0 +1,14 @@
+@for (weapon of weapons(); track weapon.id) {
+  <div class="detail-card">
+    <strong>{{ name(weapon) }}</strong>
+    <span> · {{ gameName(weapon) }} · Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }}</span>
+    <p>Attached: {{ attachments(weapon).length ? attachments(weapon).join(', ') : 'None' }}</p>
+    @if (!available(weapon)) {
+      <p class="error-message" role="alert">{{ unavailableReason(weapon) }} Saved data is preserved.</p>
+    }
+    <button mat-button type="button" (click)="edit.emit(weapon)">Edit weapon</button>
+    <button mat-button type="button" (click)="remove.emit(weapon)">Delete weapon</button>
+  </div>
+} @empty {
+  <p class="empty-state">No saved weapons for this filter.</p>
+}

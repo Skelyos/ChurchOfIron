@@ -39,6 +39,7 @@ export interface PlannerEntity {
   kind: 'character' | 'weapon';
   paths: UpgradePath[];
   attributes?: string[];
+  weaponType?: string;
   beta?: boolean;
   coverage?: string;
 }
@@ -53,6 +54,17 @@ export interface Goal {
   entityId: string;
   game: GameId;
   ranges: Record<string, PathRange>;
+  weaponId?: string;
+}
+
+export interface WeaponInstance {
+  id: string;
+  entityId: string;
+  game: GameId;
+  currentLevel: number;
+  targetLevel: number;
+  currentPromoted: boolean;
+  targetPromoted: boolean;
 }
 
 export type Inventory = Record<string, number>;
@@ -80,6 +92,7 @@ export interface PlannerEvent {
 
 export interface PlannerState {
   goals: Goal[];
+  weapons?: WeaponInstance[];
   inventory: Inventory;
   stamina: Partial<Record<GameId, StaminaSettings>>;
   staminaConfig: Partial<Record<GameId, StaminaConfig>>;

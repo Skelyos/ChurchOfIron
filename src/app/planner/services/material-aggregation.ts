@@ -1,5 +1,6 @@
-import { GAMES, GameId, Goal, Inventory, PlannerEntity, UpgradePath } from '../models/planner.model';
+import { GAMES, GameId, Goal, Inventory, PlannerEntity, UpgradePath, WeaponInstance } from '../models/planner.model';
 import { CHARACTER_LEVEL_PATH, ExperienceCharacter } from '../data/character-experience';
+import { isWeaponCompatible, WeaponDefinition, weaponCost } from '../data/weapon-progression';
 import { isGoalCompatible, pathCost } from './calc';
 import { MaterialGroup, MaterialRow, MaterialSection } from '../components/planner-materials/planner-materials.model';
 
@@ -42,6 +43,8 @@ export function aggregateMaterialGroups(
   goals: Goal[],
   entities: Map<string, PlannerEntity>,
   inventory: Inventory,
+  weapons: WeaponInstance[] = [],
+  weaponDefinitions: Map<string, WeaponDefinition> = new Map(),
 ): MaterialGroup[] {
   return games.map((game) => {
     const sectionUses = new Map<string, MaterialSectionUse>();
@@ -65,6 +68,27 @@ export function aggregateMaterialGroups(
           use.required += required;
           addCharacterUse(use.characters, entity.id, entity.name, required);
         }
+      }
+    }
+
+    for (const weapon of weapons) {
+      const definition = weaponDefinitions.get(weapon.entityId);
+      if (weapon.game !== game.id || !definition || definition.costsUnavailable || !isWeaponCompatible(weapon, definition)) continue;
+      const section = { id: 'weapon-progression', label: 'Weapon Progression', order: 4 };
+      let sectionUse = sectionUses.get(section.id);
+      if (!sectionUse) {
+        sectionUse = { ...section, materials: new Map() };
+        sectionUses.set(section.id, sectionUse);
+      }
+      for (const [materialId, required] of Object.entries(weaponCost(weapon, definition))) {
+        if (required <= 0) continue;
+        let use = sectionUse.materials.get(materialId);
+        if (!use) {
+          use = { required: 0, characters: new Map() };
+          sectionUse.materials.set(materialId, use);
+        }
+        use.required += required;
+        addCharacterUse(use.characters, weapon.id, definition.name, required);
       }
     }
 

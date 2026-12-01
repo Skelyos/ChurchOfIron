@@ -65,7 +65,7 @@ export class CatalogService {
         }
       }
     }
-    for (const group of EXPERIENCE_GROUPS.filter((item) => item.game === entity.game)) {
+    for (const group of EXPERIENCE_GROUPS.filter((item) => item.game === entity.game && !item.id.endsWith(':weapon-exp'))) {
       for (const item of group.items) {
         if (!this.materials().has(item.id)) throw new Error(`Missing material ${item.id}`);
       }

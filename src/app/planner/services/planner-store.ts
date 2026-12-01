@@ -1,17 +1,21 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { GAMES, GameId, Goal, PathRange, PlannerEntity, PlannerEvent, PlannerState, StaminaConfig, StaminaSettings } from '../models/planner.model';
+import { GAMES, GameId, Goal, PathRange, PlannerEntity, PlannerEvent, PlannerState, StaminaConfig, StaminaSettings, WeaponInstance } from '../models/planner.model';
 import { isGoalCompatible, requirements, totalCost } from './calc';
-import { isPlannerEvent, PlannerStorage } from './planner-storage';
+import { isPlannerEvent, isWeaponInstance, PlannerStorage } from './planner-storage';
 import { CatalogService } from './catalog-service';
 import { currentStamina, isStaminaConfig, staminaRules } from './stamina';
+import { WeaponCatalog } from './weapon-catalog';
+import { isWeaponCompatible, weaponCost } from '../data/weapon-progression';
 
 @Injectable({ providedIn: 'root' })
 export class PlannerStore {
   private readonly storage = inject(PlannerStorage);
   private readonly catalog = inject(CatalogService);
+  private readonly weaponCatalog = inject(WeaponCatalog);
   private readonly state = signal<PlannerState>(this.storage.load());
 
   readonly goals = computed(() => this.state().goals);
+  readonly weapons = computed(() => this.state().weapons ?? []);
   readonly inventory = computed(() => this.state().inventory);
   readonly stamina = computed(() => this.state().stamina);
   readonly staminaConfig = computed(() => this.state().staminaConfig);
@@ -21,10 +25,10 @@ export class PlannerStore {
     effect(() => this.storage.save(this.state()));
   }
 
-  addGoal(entity: PlannerEntity, ranges?: Record<string, PathRange>): void {
+  addGoal(entity: PlannerEntity, ranges?: Record<string, PathRange>, weaponId?: string): void {
     ranges = ranges ?? Object.fromEntries(entity.paths.map((path) =>
       [path.id, { current: 0, target: path.steps.length }]));
-    const goal: Goal = { id: crypto.randomUUID(), entityId: entity.id, game: entity.game, ranges };
+    const goal: Goal = { id: crypto.randomUUID(), entityId: entity.id, game: entity.game, ranges, ...(weaponId ? { weaponId } : {}) };
     this.state.update((s) => ({ ...s, goals: [...s.goals, goal] }));
   }
 
@@ -32,6 +36,39 @@ export class PlannerStore {
     this.state.update((s) => ({
       ...s,
       goals: s.goals.map((goal) => goal.id === id ? { ...goal, ranges } : goal),
+    }));
+  }
+
+  setGoalWeapon(id: string, weaponId?: string): void {
+    this.state.update((state) => ({
+      ...state,
+      goals: state.goals.map((goal) => goal.id === id ? { ...goal, weaponId } : goal),
+    }));
+  }
+
+  saveWeapon(weapon: WeaponInstance): void {
+    if (!isWeaponInstance(weapon)) throw new Error('Invalid saved weapon');
+    this.state.update((state) => {
+      const weapons = state.weapons ?? [];
+      return {
+        ...state,
+        weapons: weapons.some((item) => item.id === weapon.id)
+          ? weapons.map((item) => item.id === weapon.id ? structuredClone(weapon) : item)
+          : [...weapons, structuredClone(weapon)],
+      };
+    });
+  }
+
+  removeWeapon(id: string): void {
+    this.state.update((state) => ({
+      ...state,
+      weapons: (state.weapons ?? []).filter((weapon) => weapon.id !== id),
+      goals: state.goals.map((goal) => {
+        if (goal.weaponId !== id) return goal;
+        const remaining = { ...goal };
+        delete remaining.weaponId;
+        return remaining;
+      }),
     }));
   }
 
@@ -99,7 +136,16 @@ export class PlannerStore {
       const entity = entities.get(goal.entityId);
       return (game === 'all' || goal.game === game) && entity && isGoalCompatible(goal, entity);
     });
-    return requirements(totalCost(goals, entities), this.inventory());
+    const cost = totalCost(goals, entities);
+    for (const weapon of this.weapons()) {
+      const definition = this.weaponCatalog.definitions().get(weapon.entityId);
+      if ((game !== 'all' && weapon.game !== game) || !definition || definition.costsUnavailable ||
+          !isWeaponCompatible(weapon, definition)) continue;
+      for (const [id, amount] of Object.entries(weaponCost(weapon, definition))) {
+        cost[id] = (cost[id] ?? 0) + amount;
+      }
+    }
+    return requirements(cost, this.inventory());
   }
 
   exportJson(): string {

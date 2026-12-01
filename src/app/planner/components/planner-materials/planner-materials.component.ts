@@ -55,6 +55,7 @@ export class PlannerMaterialsComponent {
   readonly experienceItemIds = new Set(EXPERIENCE_GROUPS.flatMap((group) => group.items.map((item) => item.id)));
 
   experienceName(id: string): string {
+    if (id.endsWith(':weapon-exp')) return 'Weapon EXP';
     if (id === 'endfield:combat-exp') return 'Combat Record EXP';
     if (id === 'endfield:carrier-exp') return 'Cognitive Carrier EXP';
     return 'Character EXP';

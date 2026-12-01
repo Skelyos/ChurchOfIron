@@ -2,15 +2,18 @@ import { Component, computed, DestroyRef, inject, signal, Signal } from '@angula
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
 import { CatalogEntry } from '../../data/catalog-common';
 import { CHARACTER_LEVEL_PATH } from '../../data/character-experience';
-import { GAMES, GameId, Goal, PathRange, PlannerEntity } from '../../models/planner.model';
+import { GAMES, GameId, Goal, PathRange, PlannerEntity, WeaponInstance } from '../../models/planner.model';
 import { isGoalCompatible, pathPosition } from '../../services/calc';
 import { CatalogService } from '../../services/catalog-service';
+import { WeaponCatalog } from '../../services/weapon-catalog';
+import { PlannerStore } from '../../services/planner-store';
+import { WeaponModalComponent, WeaponModalData } from '../weapon-modal/weapon-modal.component';
 
 function initialDraftRanges(goal?: Goal, entity?: PlannerEntity): Record<string, PathRange> {
   if (!goal) return {};
@@ -31,7 +34,7 @@ export interface CharacterModalData {
   goal?: Goal;
   entity?: PlannerEntity;
   reloadCatalog: () => Promise<void>;
-  save: (id: string | null, entity: PlannerEntity, ranges: Record<string, PathRange>) => void;
+  save: (id: string | null, entity: PlannerEntity, ranges: Record<string, PathRange>, weapon: WeaponInstance | null, weaponId?: string) => void;
 }
 
 @Component({
@@ -43,6 +46,8 @@ export interface CharacterModalData {
 export class CharacterModalComponent {
   readonly data = inject<CharacterModalData>(MAT_DIALOG_DATA);
   readonly catalog = inject(CatalogService);
+  readonly weapons = inject(WeaponCatalog);
+  private readonly dialog = inject(MatDialog);
   private readonly ref = inject(MatDialogRef<CharacterModalComponent>);
   private readonly destroyRef = inject(DestroyRef);
   readonly pathPosition = pathPosition;
@@ -50,6 +55,8 @@ export class CharacterModalComponent {
   readonly selectedEntity = signal<PlannerEntity | null>(this.data.entity ?? null);
   readonly draftRanges = signal<Record<string, PathRange>>(initialDraftRanges(this.data.goal, this.data.entity));
   readonly editingGoalId = signal<string | null>(this.data.goal?.id ?? null);
+  readonly weaponId = signal<string | undefined>(this.data.goal?.weaponId);
+  readonly weaponDraft = signal<WeaponInstance | null>(null);
   readonly characterLoading = signal(false);
   readonly characterError = signal('');
   readonly characterMessage = signal('');
@@ -72,6 +79,41 @@ export class CharacterModalComponent {
     return GAMES.find((game) => game.id === id)?.name ?? id;
   }
 
+  weaponName(): string {
+    const weapon = this.weaponDraft() ?? this.weaponsForGoal();
+    if (!weapon) return this.weaponId() ? `Unresolved weapon: ${this.weaponId()}` : 'None';
+    return this.weapons.entries().find((entry) => entry.id === weapon.entityId)?.name ?? weapon.entityId;
+  }
+
+  private weaponsForGoal(): WeaponInstance | undefined {
+    return this.store.weapons().find((weapon) => weapon.id === this.weaponId());
+  }
+
+  private readonly store = inject(PlannerStore);
+
+  chooseWeapon(edit = false): void {
+    const entity = this.selectedEntity();
+    if (!entity) return;
+    const instance = this.weaponDraft() ?? this.weaponsForGoal();
+    const data: WeaponModalData = {
+      game: entity.game, characterType: entity.weaponType, restrictCompatibility: true, allowSaved: true,
+      ...(edit && instance ? { instance } : {}),
+    };
+    this.dialog.open<WeaponModalComponent, WeaponModalData, WeaponInstance>(WeaponModalComponent, {
+      data, width: '760px', maxWidth: '95vw', maxHeight: '90vh', ariaLabel: 'Choose weapon',
+    }).afterClosed().subscribe((weapon) => {
+      if (weapon && !this.destroyRef.destroyed) {
+        this.weaponDraft.set(weapon);
+        this.weaponId.set(weapon.id);
+      }
+    });
+  }
+
+  detachWeapon(): void {
+    this.weaponDraft.set(null);
+    this.weaponId.set(undefined);
+  }
+
   async selectCharacter(entry: CatalogEntry): Promise<void> {
     this.characterError.set('');
     this.characterMessage.set('');
@@ -80,6 +122,7 @@ export class CharacterModalComponent {
       const entity = await this.catalog.loadEntity(entry);
       if (this.destroyRef.destroyed) return;
       this.selectedEntity.set(entity);
+      if (this.data.goal?.entityId !== entity.id) this.detachWeapon();
       this.draftRanges.set(this.data.goal?.entityId === entity.id
         ? initialDraftRanges(this.data.goal, entity)
         : Object.fromEntries(entity.paths.map((path) =>
@@ -112,13 +155,14 @@ export class CharacterModalComponent {
       this.characterError.set('Each current value must be at or below its target, and all saved tracks must match the source. Add a new goal if the tracks have changed.');
       return;
     }
-    this.data.save(id, entity, ranges);
+    this.data.save(id, entity, ranges, this.weaponDraft(), this.weaponId());
     this.characterError.set('');
     if (this.keepCharacterOpen()) {
       if (!id) {
         this.selectedEntity.set(null);
         this.draftRanges.set({});
         this.search.set('');
+        this.detachWeapon();
       }
       this.characterMessage.set(id ? 'Build saved.' : 'Goal added. Select another character.');
     } else {

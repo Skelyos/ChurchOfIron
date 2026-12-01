@@ -2,6 +2,7 @@ import { Material, MaterialCost, PlannerEntity, UpgradePath } from '../models/pl
 import { characterLevelPath } from './character-experience';
 import { CatalogEntry, array, numericId, object, text } from './catalog-common';
 import { materialFamily, materialTier } from './material-metadata';
+import { WeaponDefinition, WeaponEntry } from './weapon-progression';
 
 function zzzCost(value: unknown): MaterialCost {
   const cost: MaterialCost = {};
@@ -92,5 +93,53 @@ export function parseZzzDetail(entry: CatalogEntry, value: unknown): PlannerEnti
     ...Object.values(object(data['element_type'])).filter((v): v is string => typeof v === 'string'),
     ...Object.values(object(data['weapon_type'])).filter((v): v is string => typeof v === 'string'),
   ];
-  return { ...entry, kind: 'character', paths, attributes, coverage: 'Character level, promotion, skills and core.' };
+  const weaponTypes = Object.keys(object(data['weapon_type']));
+  return { ...entry, kind: 'character', paths, attributes,
+    ...(weaponTypes.length === 1 ? { weaponType: weaponTypes[0] } : {}),
+    coverage: 'Character level, promotion, skills and core.' };
+}
+
+function weaponAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Invalid weapon cost');
+  }
+  return value;
+}
+
+function addWeaponCost(cost: MaterialCost, id: string, value: unknown): void {
+  const count = weaponAmount(value);
+  if (count) cost[id] = (cost[id] ?? 0) + count;
+}
+
+export function parseZzzWeaponEntries(value: unknown): WeaponEntry[] {
+  return Object.entries(object(value)).map(([id, raw]) => {
+    const item = object(raw);
+    return {
+      id: `zzz:weapon:${numericId(id)}`, game: 'zzz', name: text(item['en']),
+      type: String(weaponAmount(item['type'])), beta: true,
+    };
+  });
+}
+
+export function parseZzzWeapon(entry: WeaponEntry, value: unknown): WeaponDefinition {
+  const data = object(value);
+  if (`zzz:weapon:${numericId(data['id'])}` !== entry.id) throw new Error('W-Engine ID mismatch');
+  const levels = object(data['level']);
+  const levelCosts = Array.from({ length: 60 }, (_, level) => {
+    const exp = weaponAmount(object(levels[String(level)])['exp']);
+    if (!exp) throw new Error('Missing W-Engine EXP');
+    return { 'zzz:weapon-exp': exp };
+  });
+  const materialRows = text(data['materials']).split('|');
+  if (materialRows.length !== 5) throw new Error('Invalid W-Engine promotions');
+  const promotions = materialRows.map((row, index) => {
+    const cost: MaterialCost = {};
+    for (const pair of row.split(',')) {
+      const parts = pair.split(':');
+      if (parts.length !== 2 || !/^\d+$/.test(parts[1])) throw new Error('Invalid W-Engine promotion cost');
+      addWeaponCost(cost, `zzz:${numericId(parts[0])}`, Number(parts[1]));
+    }
+    return { level: (index + 1) * 10, cost };
+  });
+  return { ...entry, minimumLevel: 0, levelCosts, promotions };
 }

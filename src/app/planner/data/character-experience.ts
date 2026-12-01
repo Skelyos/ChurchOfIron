@@ -39,6 +39,18 @@ export const EXPERIENCE_GROUPS: ExperienceGroup[] = [
     { id: 'endfield:item_expcard_stage2_high', exp: 10000 },
     { id: 'endfield:item_expcard_stage2_low', exp: 1000 },
   ] },
+  { id: 'zzz:weapon-exp', game: 'zzz', items: [
+    { id: 'zzz:301003', exp: 3000 }, { id: 'zzz:301002', exp: 600 }, { id: 'zzz:301001', exp: 100 },
+  ] },
+  { id: 'wuwa:weapon-exp', game: 'wuwa', items: [
+    { id: 'wuwa:43020004', exp: 20000 }, { id: 'wuwa:43020003', exp: 8000 },
+    { id: 'wuwa:43020002', exp: 3000 }, { id: 'wuwa:43020001', exp: 1000 },
+  ] },
+  { id: 'endfield:weapon-exp', game: 'endfield', items: [
+    { id: 'endfield:item_weapon_expcard_high', exp: 10000 },
+    { id: 'endfield:item_weapon_expcard_mid', exp: 1000 },
+    { id: 'endfield:item_weapon_expcard_low', exp: 200 },
+  ] },
 ];
 
 // RoleLevelConsume group 10002, levels 2–90.

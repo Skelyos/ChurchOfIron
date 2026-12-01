@@ -107,6 +107,11 @@
   order: 2;
 }
 
+.weapons-card {
+  grid-column: 1 / -1;
+  order: 3;
+}
+
 .events-card {
   grid-column: 1 / -1;
   order: 3;
@@ -123,6 +128,7 @@
   }
 
   .goals-card,
+  .weapons-card,
   .stamina-card,
   .events-card,
   .materials-card {

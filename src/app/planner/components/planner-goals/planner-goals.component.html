@@ -9,6 +9,7 @@
               <strong>{{ entity.name }}</strong>
               @if (entity.beta) { <span class="muted"> · BETA</span> }
               <p class="muted">{{ entity.coverage }}</p>
+              @if (goal.weaponId) { <p>Weapon: {{ weaponName(goal.weaponId) }}</p> }
             </div>
             <div class="goal-actions">
               <button mat-button type="button" (click)="edit.emit(goal)">Edit build</button>
@@ -37,6 +38,7 @@
         </mat-card-header>
         <mat-card-content>
           <p>Its saved ranges are preserved, but costs are unavailable. Export your data before removing it.</p>
+          @if (goal.weaponId) { <p>Weapon: {{ weaponName(goal.weaponId) }}</p> }
         </mat-card-content>
       </mat-card>
     }

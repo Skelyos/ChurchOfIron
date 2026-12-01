@@ -6,6 +6,7 @@ export interface CatalogEntry {
   game: CatalogGame;
   attributes: string[];
   beta: boolean;
+  weaponType?: string;
 }
 
 type JsonObject = Record<string, unknown>;

@@ -66,6 +66,40 @@ describe('planner persistence and events', () => {
     expect(() => storage.parse(JSON.stringify({ ...state, events: [{ ...event, startsAt: 'invalid' }] }))).toThrow();
   });
 
+  it('round-trips shared weapon instances and rejects duplicate or malformed instances', () => {
+    const weapon = {
+      id: 'weapon-1', entityId: 'zzz:weapon:1', game: 'zzz' as const,
+      currentLevel: 10, targetLevel: 20, currentPromoted: true, targetPromoted: false,
+    };
+    const state = { ...structuredClone(EMPTY_STATE), weapons: [weapon], goals: [
+      { id: 'a', entityId: 'zzz:a', game: 'zzz' as const, ranges: {}, weaponId: weapon.id },
+      { id: 'b', entityId: 'zzz:b', game: 'zzz' as const, ranges: {}, weaponId: weapon.id },
+    ] };
+    expect(storage.parse(JSON.stringify(state))).toEqual(state);
+    expect(() => storage.parse(JSON.stringify({ ...state, weapons: [weapon, weapon] }))).toThrow();
+    expect(() => storage.parse(JSON.stringify({ ...state, weapons: [{ ...weapon, targetLevel: -1 }] }))).toThrow();
+  });
+
+  it('retains shared weapons on character removal and detaches all references on weapon removal', () => {
+    const weapon = {
+      id: 'weapon-1', entityId: 'zzz:weapon:1', game: 'zzz' as const,
+      currentLevel: 10, targetLevel: 20, currentPromoted: true, targetPromoted: false,
+    };
+    const saved = { ...structuredClone(EMPTY_STATE), weapons: [weapon], goals: [
+      { id: 'a', entityId: 'zzz:a', game: 'zzz' as const, ranges: {}, weaponId: weapon.id },
+      { id: 'b', entityId: 'zzz:b', game: 'zzz' as const, ranges: {}, weaponId: weapon.id },
+    ] };
+    TestBed.configureTestingModule({
+      providers: [{ provide: PlannerStorage, useValue: { load: () => saved, save: () => {} } }],
+    });
+    const store = TestBed.inject(PlannerStore);
+    store.removeGoal('a');
+    expect(store.weapons()).toEqual([weapon]);
+    store.removeWeapon(weapon.id);
+    expect(store.weapons()).toEqual([]);
+    expect(store.goals()[0].weaponId).toBeUndefined();
+  });
+
   it('creates, edits, deletes, and exports events without affecting saved legacy data', () => {
     const saved = {
       ...structuredClone(EMPTY_STATE),

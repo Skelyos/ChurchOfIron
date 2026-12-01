@@ -1,8 +1,20 @@
 import { Injectable } from '@angular/core';
-import { GAMES, PlannerEvent, PlannerState } from '../models/planner.model';
+import { GAMES, PlannerEvent, PlannerState, WeaponInstance } from '../models/planner.model';
 import { isStaminaConfig } from './stamina';
 
 export const EMPTY_STATE: PlannerState = { goals: [], inventory: {}, stamina: {}, staminaConfig: {}, events: [] };
+
+export function isWeaponInstance(value: unknown): value is WeaponInstance {
+  if (!value || typeof value !== 'object') return false;
+  const weapon = value as Record<string, unknown>;
+  return typeof weapon['id'] === 'string' && !!weapon['id'] &&
+    typeof weapon['entityId'] === 'string' && !!weapon['entityId'] &&
+    GAMES.some((game) => game.id === weapon['game']) &&
+    Number.isInteger(weapon['currentLevel']) && Number.isInteger(weapon['targetLevel']) &&
+    typeof weapon['currentLevel'] === 'number' && weapon['currentLevel'] >= 0 &&
+    typeof weapon['targetLevel'] === 'number' && weapon['targetLevel'] >= weapon['currentLevel'] &&
+    typeof weapon['currentPromoted'] === 'boolean' && typeof weapon['targetPromoted'] === 'boolean';
+}
 
 export function isPlannerEvent(value: unknown): value is PlannerEvent {
   if (!value || typeof value !== 'object') return false;
@@ -47,8 +59,14 @@ export class PlannerStorage {
           const game = GAMES.find((item) => item.id === id);
           return !game || !isStaminaConfig(game.id, value);
         }))) throw new Error('Invalid stamina settings');
+    if (data.weapons !== undefined && (!Array.isArray(data.weapons) ||
+        !data.weapons.every(isWeaponInstance) ||
+        new Set(data.weapons.map((weapon: WeaponInstance) => weapon.id)).size !== data.weapons.length)) {
+      throw new Error('Invalid saved weapons');
+    }
     return {
       goals: Array.isArray(data.goals) ? data.goals : [],
+      ...(data.weapons === undefined ? {} : { weapons: data.weapons }),
       inventory: data.inventory && typeof data.inventory === 'object' ? data.inventory : {},
       stamina: data.stamina && typeof data.stamina === 'object' ? data.stamina : {},
       staminaConfig: data.staminaConfig ?? {},

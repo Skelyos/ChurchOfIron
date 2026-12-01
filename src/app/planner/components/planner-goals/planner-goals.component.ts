@@ -1,7 +1,8 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { GAMES, Goal, PlannerEntity } from '../../models/planner.model';
+import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../../models/planner.model';
+import { WeaponEntry } from '../../data/weapon-progression';
 import { isGoalCompatible, pathPosition } from '../../services/calc';
 
 export interface GoalGroup {
@@ -18,8 +19,16 @@ export interface GoalGroup {
 export class PlannerGoalsComponent {
   readonly groups = input.required<GoalGroup[]>();
   readonly entities = input.required<Map<string, PlannerEntity>>();
+  readonly weapons = input<WeaponInstance[]>([]);
+  readonly weaponEntries = input<WeaponEntry[]>([]);
   readonly edit = output<Goal>();
   readonly remove = output<string>();
   readonly isGoalCompatible = isGoalCompatible;
   readonly pathPosition = pathPosition;
+
+  weaponName(id: string): string {
+    const weapon = this.weapons().find((item) => item.id === id);
+    if (!weapon) return `Unresolved weapon: ${id}`;
+    return this.weaponEntries().find((entry) => entry.id === weapon.entityId)?.name ?? weapon.entityId;
+  }
 }

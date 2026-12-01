@@ -9,10 +9,14 @@ import { EMPTY_STATE, PlannerStorage } from './services/planner-storage';
 import { CatalogEntry } from './data/catalog-common';
 import { Material, PlannerEntity } from './models/planner.model';
 import { CharacterModalComponent } from './modals/character-modal/character-modal.component';
+import { PlannerStore } from './services/planner-store';
 import { EventsModalComponent } from './modals/events-modal/events-modal.component';
 import { StaminaSettingsModalComponent } from './modals/stamina-settings-modal/stamina-settings-modal.component';
 import { characterLevelPath } from './data/character-experience';
 import { parseEndfieldLevelPath } from './data/endfield-catalog';
+import { WeaponCatalog } from './services/weapon-catalog';
+import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
+import { WeaponDefinition, WeaponEntry } from './data/weapon-progression';
 
 describe('planner dialogs', () => {
   const entry: CatalogEntry = { id: 'zzz:1', name: 'Test character', game: 'zzz', attributes: [], beta: true };
@@ -21,6 +25,11 @@ describe('planner dialogs', () => {
     paths: [{ id: 'promotion', label: 'Promotion', steps: [
       { label: 'First', cost: { 'zzz:1': 2 } }, { label: 'Second', cost: { 'zzz:1': 3 } },
     ] }],
+  };
+  const weaponEntry = { id: 'zzz:weapon:1', game: 'zzz' as const, name: 'Test engine', type: '1' };
+  const weaponDefinition: WeaponDefinition = {
+    ...weaponEntry, minimumLevel: 0,
+    levelCosts: [{ 'zzz:1': 10, 'zzz:weapon-exp': 100 }], promotions: [],
   };
   let overlay: HTMLElement;
 
@@ -40,6 +49,11 @@ describe('planner dialogs', () => {
             entities.update((value) => new Map(value).set(entity.id, entity));
             return entity;
           },
+        } },
+        { provide: WeaponCatalog, useValue: {
+          entries: signal([weaponEntry]), definitions: signal(new Map([[weaponEntry.id, weaponDefinition]])),
+          status: signal({ zzz: 'Test', wuwa: 'Test', endfield: 'Test' }),
+          load: async () => {}, loadDefinition: async () => weaponDefinition,
         } },
       ],
     }).compileComponents();
@@ -86,6 +100,13 @@ describe('planner dialogs', () => {
     return instance;
   }
 
+  function weaponModal(): WeaponModalComponent {
+    const dialogs = TestBed.inject(MatDialog).openDialogs;
+    const instance = dialogs[dialogs.length - 1]?.componentInstance;
+    if (!(instance instanceof WeaponModalComponent)) throw new Error('Weapon modal not found');
+    return instance;
+  }
+
   function staminaModal(): StaminaSettingsModalComponent {
     const instance = TestBed.inject(MatDialog).openDialogs[0]?.componentInstance;
     if (!(instance instanceof StaminaSettingsModalComponent)) throw new Error('Stamina settings modal not found');
@@ -101,6 +122,182 @@ describe('planner dialogs', () => {
     expect(buttons[0].getBoundingClientRect().left - bounds.left).toBeLessThan(32);
     expect(bounds.right - buttons[buttons.length - 1].getBoundingClientRect().right).toBeLessThan(32);
   }
+
+  it('loads weapon catalogs without any character goals and does not wait for other games', fakeAsync(() => {
+    const catalog = TestBed.inject(CatalogService);
+    spyOn(catalog, 'load').and.callFake((game) => game === 'endfield'
+      ? new Promise<void>(() => {}) : Promise.resolve());
+    const loadWeapons = spyOn(TestBed.inject(WeaponCatalog), 'load').and.resolveTo();
+    const fixture = TestBed.createComponent(PlannerComponent);
+    flushMicrotasks();
+    expect(loadWeapons).toHaveBeenCalledWith('zzz');
+    expect(loadWeapons).toHaveBeenCalledWith('wuwa');
+    expect(loadWeapons).not.toHaveBeenCalledWith('endfield');
+    fixture.destroy();
+  }));
+
+  it('defaults low-rarity WuWa weapons to level 70 and rejects higher levels', fakeAsync(() => {
+    const catalog = TestBed.inject(WeaponCatalog);
+    const lowEntry = { id: 'wuwa:weapon:21010011', game: 'wuwa' as const, name: 'Training', type: '1', rarity: 1 };
+    const definition: WeaponDefinition = {
+      ...lowEntry, minimumLevel: 1,
+      levelCosts: Array.from({ length: 69 }, () => ({ 'wuwa:weapon-exp': 100 })),
+      promotions: [20, 40, 50, 60].map((level) => ({ level, cost: { 'wuwa:2': 100 } })),
+    };
+    spyOn(catalog, 'loadDefinition').and.resolveTo(definition);
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.openWeaponDialog();
+    flushMicrotasks();
+    weaponModal().game.set('wuwa');
+    weaponModal().select(lowEntry);
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(weaponModal().draft()?.targetLevel).toBe(70);
+    expect(overlay.querySelector<HTMLInputElement>('input[aria-label="Target level"]')?.max ??
+      overlay.querySelectorAll<HTMLInputElement>('input[type="number"]')[1].max).toBe('70');
+    weaponModal().setLevel('targetLevel', 71);
+    weaponModal().save();
+    expect(weaponModal().error()).toContain('between 1 and 70');
+    expect(fixture.componentInstance.store.weapons()).toEqual([]);
+    weaponModal().setLevel('targetLevel', 70);
+    weaponModal().save();
+    tick(500);
+    expect(fixture.componentInstance.store.weapons()[0].targetLevel).toBe(70);
+    fixture.destroy();
+  }));
+
+  it('only offers matching weapon types for WuWa and Endfield character attachments', fakeAsync(() => {
+    const catalog = TestBed.inject(WeaponCatalog);
+    const store = TestBed.inject(PlannerStore);
+    const dialog = TestBed.inject(MatDialog);
+    const loadDefinition = spyOn(catalog, 'loadDefinition').and.resolveTo(weaponDefinition);
+
+    for (const game of ['wuwa', 'endfield'] as const) {
+      const entries: WeaponEntry[] = [
+        { id: `${game}:weapon:matching`, game, name: 'Matching weapon', type: '1' },
+        { id: `${game}:weapon:other`, game, name: 'Other weapon', type: '2' },
+        { id: `${game}:weapon:unknown`, game, name: 'Unknown weapon' },
+      ];
+      catalog.entries.update((existing) => [...existing.filter((item) => item.game !== game), ...entries]);
+      const saved = entries.map((entry) => ({
+        id: `${entry.id}:saved`, entityId: entry.id, game, currentLevel: 1, targetLevel: 1,
+        currentPromoted: false, targetPromoted: false,
+      }));
+      saved.forEach((weapon) => store.saveWeapon(weapon));
+
+      const modalRef = dialog.open<WeaponModalComponent, WeaponModalData>(WeaponModalComponent, {
+        data: { game, characterType: '1', restrictCompatibility: true, allowSaved: true },
+      });
+      const modal = modalRef.componentInstance;
+      expect(modal.matches()).toEqual([entries[0]]);
+      expect(modal.saved().map((weapon) => weapon.entityId)).toEqual([entries[0].id]);
+
+      modal.select(entries[1]);
+      expect(modal.draft()).toBeNull();
+      expect(modal.error()).toContain('not compatible');
+      modal.selectSaved(saved[1]);
+      expect(modal.draft()).toBeNull();
+      expect(loadDefinition).not.toHaveBeenCalled();
+      modalRef.close();
+
+      const unknownTypeRef = dialog.open<WeaponModalComponent, WeaponModalData>(WeaponModalComponent, {
+        data: { game, restrictCompatibility: true, allowSaved: true },
+      });
+      expect(unknownTypeRef.componentInstance.matches()).toEqual([]);
+      unknownTypeRef.close();
+    }
+  }));
+
+  it('creates a weapon with a character, shares it, and confirms deletion without losing characters', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.openCharacterDialog();
+    flushMicrotasks();
+    characterModal().selectCharacter(entry);
+    flushMicrotasks();
+    characterModal().chooseWeapon();
+    flushMicrotasks();
+    expect(weaponModal().compatibility(weaponEntry)).toBe('Compatibility unknown');
+    weaponModal().select(weaponEntry);
+    flushMicrotasks();
+    expect(component.store.weapons()).toEqual([]);
+    weaponModal().save();
+    tick(500);
+    characterModal().saveCharacter();
+    tick(500);
+    expect(component.store.weapons().length).toBe(1);
+    const id = component.store.weapons()[0].id;
+    expect(component.store.goals()[0].weaponId).toBe(id);
+    expect(component.totalsByGame()[0].sections.find((section) => section.id === 'shared-materials')
+      ?.rows.find((row) => row.materialId === 'zzz:1')?.required).toBe(15);
+
+    component.openCharacterDialog();
+    flushMicrotasks();
+    characterModal().selectCharacter(entry);
+    flushMicrotasks();
+    characterModal().chooseWeapon();
+    flushMicrotasks();
+    expect(weaponModal().saved().length).toBe(1);
+    weaponModal().selectSaved(component.store.weapons()[0]);
+    flushMicrotasks();
+    weaponModal().save();
+    tick(500);
+    characterModal().saveCharacter();
+    tick(500);
+    expect(component.store.goals().map((goal) => goal.weaponId)).toEqual([id, id]);
+    expect(component.store.weapons().length).toBe(1);
+    expect(component.store.requirementsFor('zzz').find((row) => row.materialId === 'zzz:1')?.required).toBe(20);
+
+    const confirmation = spyOn(window, 'confirm').and.returnValue(false);
+    component.deleteWeapon(component.store.weapons()[0]);
+    expect(confirmation).toHaveBeenCalledWith('Delete this weapon and detach it from: Test character, Test character?');
+    expect(component.store.weapons().length).toBe(1);
+    confirmation.and.returnValue(true);
+    component.deleteWeapon(component.store.weapons()[0]);
+    expect(component.store.weapons()).toEqual([]);
+    expect(component.store.goals().every((goal) => !goal.weaponId)).toBeTrue();
+    fixture.destroy();
+  }));
+
+  it('keeps unattached copies, shares edits, and warns when weapon costs are unavailable', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.openWeaponDialog();
+    flushMicrotasks();
+    weaponModal().select(weaponEntry);
+    flushMicrotasks();
+    weaponModal().save();
+    tick(500);
+    const weapon = component.store.weapons()[0];
+    component.catalog.entities.set(new Map([[entity.id, entity]]));
+    component.store.addGoal(entity, undefined, weapon.id);
+    component.store.addGoal(entity, undefined, weapon.id);
+    component.openCharacterDialog(component.store.goals()[0]);
+    flushMicrotasks();
+    characterModal().chooseWeapon(true);
+    flushMicrotasks();
+    expect(weaponModal().attached()).toEqual(['Test character', 'Test character']);
+    weaponModal().setLevel('targetLevel', 0);
+    weaponModal().save();
+    tick(500);
+    expect(component.store.weapons()[0].targetLevel).toBe(1);
+    characterModal().saveCharacter();
+    tick(500);
+    expect(component.store.weapons()[0].targetLevel).toBe(0);
+    component.store.removeGoal(component.store.goals()[0].id);
+    component.store.removeGoal(component.store.goals()[0].id);
+    expect(component.store.weapons().length).toBe(1);
+    component.weaponCatalog.definitions.set(new Map([[weaponEntry.id, {
+      ...weaponDefinition, costsUnavailable: 'Costs cannot be verified.',
+    }]]));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Costs cannot be verified.');
+    expect(component.totalsByGame()).toEqual([]);
+    fixture.destroy();
+  }));
 
   it('creates and edits builds in a dialog without saving cancelled changes', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -559,7 +756,7 @@ describe('planner dialogs', () => {
     expect(component.goalsByGame().map((group) => group.game.id)).toEqual(['wuwa']);
     const buttons = Array.from(fixture.nativeElement.querySelectorAll('.planner-actions button'))
       .map((button) => (button as HTMLButtonElement).textContent?.trim());
-    expect(buttons).toEqual(['Add character', 'Manage events']);
+    expect(buttons).toEqual(['Add character', 'Add weapon', 'Manage events']);
     fixture.destroy();
   });
 

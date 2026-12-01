@@ -1,0 +1,80 @@
+<h2 mat-dialog-title>{{ data.instance ? 'Edit weapon' : 'Choose weapon' }}</h2>
+<mat-dialog-content>
+  @if (draft(); as weapon) {
+    <h3>{{ definition()?.name }}</h3>
+    @if (definition()?.costsUnavailable; as warning) { <p class="error-message" role="alert">{{ warning }}</p> }
+    @if (attached().length) {
+      <p>Changes affect all attached characters: {{ attached().join(', ') }}.</p>
+    }
+    <p>Levels assume no starting partial EXP. Refinement and duplicate upgrades are not included.</p>
+    <mat-form-field appearance="outline">
+      <mat-label>Current level</mat-label>
+      <input matInput type="number" [min]="definition()?.minimumLevel ?? 0"
+        [max]="(definition()?.minimumLevel ?? 0) + (definition()?.levelCosts?.length ?? 0)" [ngModel]="weapon.currentLevel"
+        (ngModelChange)="setLevel('currentLevel', $event)" />
+    </mat-form-field>
+    @if (atCap(weapon.currentLevel)) {
+      <mat-checkbox [checked]="weapon.currentPromoted"
+        (change)="setPromoted('currentPromoted', $event.checked)">Current cap already promoted</mat-checkbox>
+    }
+    <mat-form-field appearance="outline">
+      <mat-label>Target level</mat-label>
+      <input matInput type="number" [min]="definition()?.minimumLevel ?? 0"
+        [max]="(definition()?.minimumLevel ?? 0) + (definition()?.levelCosts?.length ?? 0)" [ngModel]="weapon.targetLevel"
+        (ngModelChange)="setLevel('targetLevel', $event)" />
+    </mat-form-field>
+    @if (atCap(weapon.targetLevel)) {
+      <mat-checkbox [checked]="weapon.targetPromoted"
+        (change)="setPromoted('targetPromoted', $event.checked)">Promote at target cap</mat-checkbox>
+    }
+  } @else {
+    @if (!data.game) {
+      <label for="weapon-game">Game</label>
+      <select id="weapon-game" [ngModel]="game()" (ngModelChange)="game.set($event)">
+        @for (item of games; track item.id) {
+          <option [value]="item.id">{{ item.name }}</option>
+        }
+      </select>
+    }
+    <p>{{ catalog.status()[game()] }}</p>
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Search weapons</mat-label>
+      <input matInput type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    </mat-form-field>
+    @if (data.allowSaved) {
+      <h3>Saved instances</h3>
+      <div class="catalog-list">
+        @for (weapon of saved(); track weapon.id) {
+          @if (entryFor(weapon); as entry) {
+            <button mat-stroked-button type="button" class="catalog-entry" [disabled]="loading()" (click)="selectSaved(weapon)">
+              <span><strong>{{ entry.name }}</strong><small>Level {{ weapon.currentLevel }} → {{ weapon.targetLevel }} · {{ compatibility(entry) }}</small></span>
+            </button>
+          }
+        } @empty {
+          <p class="muted">No matching saved weapons.</p>
+        }
+      </div>
+    }
+    <h3>New weapon copy</h3>
+    <div class="catalog-list">
+      @for (entry of matches(); track entry.id) {
+        <button mat-stroked-button type="button" class="catalog-entry" [disabled]="loading()" (click)="select(entry)">
+          <span><strong>{{ entry.name }}</strong><small>{{ compatibility(entry) }} @if (entry.beta) { · BETA }</small></span>
+        </button>
+      } @empty {
+        <p class="muted">No matching weapons.</p>
+      }
+    </div>
+  }
+  @if (loading()) { <p role="status">Loading weapon data...</p> }
+  @if (error()) { <p class="error-message" role="alert">{{ error() }}</p> }
+</mat-dialog-content>
+<mat-dialog-actions class="dialog-actions">
+  <button mat-button type="button" mat-dialog-close>Cancel</button>
+  @if (draft() && !data.instance) {
+    <button mat-button type="button" (click)="draft.set(null); definition.set(null); error.set('')">Back</button>
+  }
+  @if (draft()) {
+    <button mat-flat-button class="dialog-positive" type="button" (click)="save()">Save weapon</button>
+  }
+</mat-dialog-actions>

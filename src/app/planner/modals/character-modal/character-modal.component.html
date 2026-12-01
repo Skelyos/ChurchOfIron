@@ -17,6 +17,14 @@
       <p>{{ entity.attributes?.join(' · ') }}</p>
     }
     <p class="muted">{{ entity.coverage }}</p>
+    <section>
+      <strong>Weapon: {{ weaponName() }}</strong>
+      <button mat-button type="button" (click)="chooseWeapon()">{{ weaponId() ? 'Replace' : 'Choose weapon' }}</button>
+      @if (weaponId()) {
+        <button mat-button type="button" (click)="chooseWeapon(true)">Edit weapon</button>
+        <button mat-button type="button" (click)="detachWeapon()">Detach</button>
+      }
+    </section>
     <p>Set the current and target position for each upgrade track. Character and skill levels start at 1; character level assumes no partial EXP.</p>
     @for (path of entity.paths; track path.id) {
       @if (draftRanges()[path.id]; as range) {
@@ -46,7 +54,7 @@
   } @else {
     @if (showDataInformation()) {
       <div class="notice-list">
-        <p>Character data from Encore.moe, Nanoka and Endfield Assets. Weapon planning is not included.</p>
+        <p>Character and weapon data from Encore.moe, Nanoka and Endfield Assets.</p>
         <p>ZZZ data uses a beta dataset: all ZZZ characters and costs may change, including released characters.</p>
         <p>Endfield supports character level, promotion, and ability skill levels. Its source may include unavailable characters; release status is unverified.</p>
       </div>

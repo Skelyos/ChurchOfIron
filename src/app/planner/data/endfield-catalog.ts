@@ -1,7 +1,8 @@
-import { CatalogEntry, object } from './catalog-common';
+import { CatalogEntry, array, object, text } from './catalog-common';
 import { Material, MaterialCost, PlannerEntity, UpgradePath } from '../models/planner.model';
 import { CHARACTER_LEVEL_PATH } from './character-experience';
 import { materialFamily, materialTier } from './material-metadata';
+import { WeaponDefinition, WeaponEntry } from './weapon-progression';
 
 const SKILL_TYPE_LABELS: Record<number, string> = {
   0: 'Basic Attack',
@@ -192,6 +193,66 @@ export function parseEndfieldDetail(
   });
   return {
     ...entry, kind: 'character', paths: [levelPath, { id: 'promotion', label: 'Promotion', steps }, ...skillPaths],
-    coverage: 'Character level, promotion and ability skills; other ability matrix nodes and weapons are not included. Release status is unverified.',
+    ...(typeof character['weaponType'] === 'number' ? { weaponType: String(character['weaponType']) } : {}),
+    coverage: 'Character level, promotion and ability skills; other ability matrix nodes are not included. Release status is unverified.',
   };
+}
+
+function weaponAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Invalid weapon cost');
+  }
+  return value;
+}
+
+function addWeaponCost(cost: MaterialCost, id: string, value: unknown): void {
+  const count = weaponAmount(value);
+  if (count) cost[id] = (cost[id] ?? 0) + count;
+}
+
+export function parseEndfieldWeaponEntries(value: unknown, materials: Map<string, Material>): WeaponEntry[] {
+  return Object.entries(object(value)).map(([id, raw]) => {
+    const item = object(raw);
+    if (!/^wpn_[a-z0-9_]+$/.test(id) || item['weaponId'] !== id) throw new Error('Invalid weapon ID');
+    const material = materials.get(`endfield:${id}`);
+    if (!material) throw new Error(`Missing weapon name ${id}`);
+    return {
+      id: `endfield:weapon:${id}`, game: 'endfield', name: material.name,
+      type: String(weaponAmount(item['weaponType'])),
+    };
+  });
+}
+
+export function parseEndfieldWeapon(
+  entry: WeaponEntry, basics: unknown, levelTemplates: unknown, promotionTemplates: unknown,
+): WeaponDefinition {
+  const id = entry.id.slice('endfield:weapon:'.length);
+  const weapon = object(object(basics)[id]);
+  if (weapon['weaponId'] !== id || weapon['maxLv'] !== 90) throw new Error('Invalid Endfield weapon');
+  const levels = array(object(object(levelTemplates)[text(weapon['levelTemplateId'])])['list']).map(object);
+  const levelCosts = Array.from({ length: 89 }, (_, index) => {
+    const row = levels.find((level) => level['weaponLv'] === index + 1);
+    if (!row) throw new Error('Missing Endfield weapon level data');
+    const exp = weaponAmount(row['lvUpExp']);
+    if (!exp) throw new Error('Missing Endfield weapon EXP');
+    const cost: MaterialCost = { 'endfield:weapon-exp': exp };
+    addWeaponCost(cost, 'endfield:item_gold', row['lvUpGold']);
+    return cost;
+  });
+  const rows = array(object(object(promotionTemplates)[text(weapon['breakthroughTemplateId'])])['list']).map(object);
+  const promotions = rows.filter((row) => Number(row['breakthroughShowLv']) > 0).map((row) => {
+    const cost: MaterialCost = {};
+    for (const raw of array(row['breakItemList'])) {
+      const item = object(raw);
+      const itemId = text(item['id']);
+      if (!/^[a-zA-Z0-9_]+$/.test(itemId)) throw new Error('Invalid Endfield material ID');
+      addWeaponCost(cost, `endfield:${itemId}`, item['count']);
+    }
+    addWeaponCost(cost, 'endfield:item_gold', row['breakthroughGold']);
+    return { level: weaponAmount(row['breakthroughLv']), cost };
+  }).sort((a, b) => a.level - b.level);
+  if (promotions.map((promotion) => promotion.level).join(',') !== '20,40,60,80') {
+    throw new Error('Invalid Endfield weapon tuning data');
+  }
+  return { ...entry, minimumLevel: 1, levelCosts, promotions };
 }
