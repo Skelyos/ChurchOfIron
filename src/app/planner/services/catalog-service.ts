@@ -2,12 +2,21 @@ import { inject, Injectable, signal } from '@angular/core';
 import { CatalogEntry } from '../data/catalog-common';
 import { GameId, Material, PlannerEntity } from '../models/planner.model';
 import { experienceGroup, EXPERIENCE_GROUPS } from '../data/character-experience';
-import { CatalogProvider, ZzzDataMode, ZzzSource } from './catalog-providers/catalog-provider';
+import { CatalogProvider, EndfieldCatalogState, ZzzDataMode, ZzzSource } from './catalog-providers/catalog-provider';
 import { EndfieldCatalogProvider } from './catalog-providers/endfield-catalog.provider';
 import { WuwaCatalogProvider } from './catalog-providers/wuwa-catalog.provider';
 import { ZzzCatalogProvider } from './catalog-providers/zzz-catalog.provider';
 
 type SupportedGame = GameId;
+
+export interface CachedCatalog {
+  entries: CatalogEntry[];
+  entities: PlannerEntity[];
+  materials: Material[];
+  status: string;
+  zzzSource: ZzzSource | null;
+  endfield: EndfieldCatalogState | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class CatalogService {
@@ -18,11 +27,39 @@ export class CatalogService {
   readonly zzzSource = signal<ZzzSource | null>(null);
   private readonly pending = new Map<string, { generation: number; task: Promise<PlannerEntity> }>();
   private readonly generation: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
+  private readonly endfieldProvider = inject(EndfieldCatalogProvider);
   private readonly providers: Record<SupportedGame, CatalogProvider> = {
     zzz: inject(ZzzCatalogProvider),
     wuwa: inject(WuwaCatalogProvider),
-    endfield: inject(EndfieldCatalogProvider),
+    endfield: this.endfieldProvider,
   };
+
+  snapshot(game: GameId): CachedCatalog {
+    return {
+      entries: this.entries().filter((entry) => entry.game === game),
+      entities: [...this.entities().values()].filter((entity) => entity.game === game),
+      materials: [...this.materials().values()].filter((material) => material.game === game),
+      status: this.status()[game],
+      zzzSource: game === 'zzz' ? this.zzzSource() : null,
+      endfield: game === 'endfield' ? this.endfieldProvider.snapshot() : null,
+    };
+  }
+
+  restore(game: GameId, snapshot: CachedCatalog): void {
+    this.generation[game]++;
+    this.entries.update((existing) => [...existing.filter((entry) => entry.game !== game), ...snapshot.entries]);
+    this.entities.update((existing) => new Map([
+      ...[...existing].filter(([, entity]) => entity.game !== game),
+      ...snapshot.entities.map((entity) => [entity.id, entity] as const),
+    ]));
+    this.materials.update((existing) => new Map([
+      ...[...existing].filter(([, material]) => material.game !== game),
+      ...snapshot.materials.map((material) => [material.id, material] as const),
+    ]));
+    if (game === 'zzz') this.zzzSource.set(snapshot.zzzSource);
+    if (game === 'endfield' && snapshot.endfield) this.endfieldProvider.restore(snapshot.endfield);
+    this.status.update((status) => ({ ...status, [game]: snapshot.status }));
+  }
 
   invalidate(game: SupportedGame): void {
     this.generation[game]++;
@@ -39,6 +76,10 @@ export class CatalogService {
     try {
       const snapshot = await this.providers[game].loadCatalog(mode);
       if (generation !== this.generation[game]) return;
+      if (game === 'endfield') {
+        if (!snapshot.endfield) throw new Error('Missing Endfield catalog state');
+        this.endfieldProvider.restore(snapshot.endfield);
+      }
       this.entries.update((existing) => [...existing.filter((entry) => entry.game !== game), ...snapshot.entries]);
       this.materials.update((existing) => snapshot.replaceGameMaterials
         ? new Map([...existing].filter(([, material]) => material.game !== game).concat([...snapshot.materials]))

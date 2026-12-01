@@ -18,16 +18,32 @@ import { CharacterModalComponent, CharacterModalData } from './modals/character-
 import { EventsModalComponent, EventsModalData } from './modals/events-modal/events-modal.component';
 import { StaminaSettingsModalComponent, StaminaSettingsModalData } from './modals/stamina-settings-modal/stamina-settings-modal.component';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
 import { ConfirmModalComponent, ConfirmModalData, ConfirmModalResult } from './modals/confirm-modal/confirm-modal.component';
 import { PlannerWeaponsComponent } from './components/planner-weapons/planner-weapons.component';
 import { ZzzDataMode } from './services/catalog-providers/catalog-provider';
 import { EventFeed } from './services/event-feed';
+import { AppUpdate } from './services/app-update';
+import { GameCache, isGameCache, PlannerCache } from './services/planner-cache';
 
 const VIEW_KEY = 'planner-view-v1';
 const TABS = ['materials', 'events', 'goals', 'weapons', 'settings'] as const;
 type PlannerTab = (typeof TABS)[number];
+const GAME_REFRESH_MS = 24 * 60 * 60 * 1000;
+const EVENT_REFRESH_MS = 60 * 60 * 1000;
+
+interface GameDataState {
+  refreshedAt: string | null;
+  cached: boolean;
+  loading: boolean;
+  error: string | null;
+}
+
+function initialGameDataState(): GameDataState {
+  return { refreshedAt: null, cached: false, loading: false, error: null };
+}
 
 interface PlannerView {
   filter: GameId | 'all';
@@ -64,6 +80,7 @@ function loadView(): PlannerView {
     PlannerStaminaComponent,
     PlannerWeaponsComponent,
     MatIconModule,
+    MatTooltipModule,
   ],
   templateUrl: './planner.component.html',
   styleUrls: ['./planner-common.scss', './planner.component.scss'],
@@ -73,6 +90,8 @@ export class PlannerComponent {
   readonly catalog = inject(CatalogService);
   readonly weaponCatalog = inject(WeaponCatalog);
   readonly eventFeed = inject(EventFeed);
+  readonly appUpdate = inject(AppUpdate);
+  readonly cache = inject(PlannerCache);
   private readonly dialog = inject(MatDialog);
   readonly games = GAMES;
   readonly entities = this.catalog.entities;
@@ -86,6 +105,13 @@ export class PlannerComponent {
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
+  readonly online = signal(navigator.onLine);
+  readonly refreshing = signal(false);
+  readonly gameData = signal<Record<GameId, GameDataState>>({
+    zzz: initialGameDataState(), wuwa: initialGameDataState(), endfield: initialGameDataState(),
+  });
+  private readonly lastGameAttempt: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
+  private readonly lastEventAttempt: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
   private eventDialogVersion = 0;
   private readonly catalogGeneration: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
 
@@ -147,7 +173,27 @@ export class PlannerComponent {
     .filter((event) => this.showEndedEvents() || Date.parse(event.endsAt) > this.now().getTime())
     .sort((a, b) => this.eventOrder(a) - this.eventOrder(b) || this.eventSortTime(a) - this.eventSortTime(b)));
 
-  readonly eventFeedError = computed(() => this.games.some((game) => this.eventFeed.state()[game.id].error));
+  readonly eventFeedError = computed(() => this.games.some((game) => {
+    const state = this.eventFeed.state()[game.id];
+    return state.error && !state.refreshedAt;
+  }));
+
+  isGameStale(game: GameId): boolean {
+    const state = this.gameData()[game];
+    return !!state.refreshedAt && (!this.online() || !!state.error ||
+      this.now().getTime() - Date.parse(state.refreshedAt) >= GAME_REFRESH_MS);
+  }
+
+  isEventStale(game: GameId): boolean {
+    const state = this.eventFeed.state()[game];
+    return !!state.refreshedAt && (!this.online() || !!state.error ||
+      this.now().getTime() - Date.parse(state.refreshedAt) >= EVENT_REFRESH_MS);
+  }
+
+  readonly staleGames = computed(() => this.visibleGames().some((game) => this.isGameStale(game.id)));
+  readonly staleEvents = computed(() => this.visibleGames().some((game) => this.isEventStale(game.id)));
+  readonly dataBusy = computed(() => this.refreshing() || this.games.some((game) =>
+    this.gameData()[game.id].loading || this.eventFeed.state()[game.id].loading));
 
   readonly eventsByGame = computed(() => this.visibleGames().map((game) => ({
     game,
@@ -210,13 +256,152 @@ export class PlannerComponent {
         zzzDataMode: this.zzzDataMode(), showEndedEvents: this.showEndedEvents() };
       try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
     });
-    const timer = setInterval(() => this.now.set(new Date()), 30000);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
-    void this.loadCatalog();
-    for (const game of this.games) void this.eventFeed.load(game.id);
+    effect(() => {
+      const state = this.gameData();
+      const mode = this.zzzDataMode();
+      this.catalog.entities();
+      this.weaponCatalog.definitions();
+      for (const game of this.games) {
+        const current = state[game.id];
+        if (current.refreshedAt && !current.loading && !current.error) {
+          const record = this.gameSnapshot(game.id, mode, current.refreshedAt);
+          if (isGameCache(record, game.id, record.mode)) {
+            void this.cache.write(this.gameCacheKey(game.id, record.mode), record).catch((error: unknown) => this.cache.report(error));
+          }
+        }
+      }
+    });
+    const timer = setInterval(() => {
+      this.now.set(new Date());
+      this.refreshDue();
+    }, 30000);
+    const connectivity = () => {
+      this.online.set(navigator.onLine);
+      if (navigator.onLine) this.refreshDue();
+    };
+    window.addEventListener('online', connectivity);
+    window.addEventListener('offline', connectivity);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      window.removeEventListener('online', connectivity);
+      window.removeEventListener('offline', connectivity);
+    });
+    for (const game of this.games) {
+      void this.initializeGame(game.id);
+      void this.initializeEvents(game.id);
+    }
+  }
+
+  private gameCacheKey(game: GameId, mode: ZzzDataMode): string {
+    return `game:${game}:${game === 'zzz' ? mode : 'live'}`;
+  }
+
+  private gameSnapshot(game: GameId, mode: ZzzDataMode, refreshedAt: string): GameCache {
+    return {
+      schema: 1, game, mode: game === 'zzz' ? mode : 'live', refreshedAt,
+      catalog: this.catalog.snapshot(game), weapons: this.weaponCatalog.snapshot(game),
+    };
+  }
+
+  private async initializeGame(game: GameId): Promise<void> {
+    const mode = game === 'zzz' ? this.zzzDataMode() : 'live';
+    const generation = this.catalogGeneration[game];
+    try {
+      const cached = await this.cache.read(this.gameCacheKey(game, mode));
+      if (generation !== this.catalogGeneration[game] || (game === 'zzz' && mode !== this.zzzDataMode())) return;
+      if (cached !== undefined) {
+        if (!isGameCache(cached, game, mode)) throw new Error(`Invalid ${game} game cache`);
+        this.catalog.restore(game, cached.catalog);
+        this.weaponCatalog.restore(game, cached.weapons);
+        this.gameData.update((state) => ({
+          ...state, [game]: { refreshedAt: cached.refreshedAt, cached: true, loading: false, error: null },
+        }));
+      }
+    } catch (error) {
+      this.cache.report(error);
+    }
+    if (generation !== this.catalogGeneration[game] || (game === 'zzz' && mode !== this.zzzDataMode())) return;
+    const refreshedAt = this.gameData()[game].refreshedAt;
+    if (!refreshedAt || (this.online() && Date.now() - Date.parse(refreshedAt) >= GAME_REFRESH_MS)) {
+      await this.loadGame(game);
+    } else if (this.online()) {
+      await this.restoreMissingDetails(game);
+    }
+  }
+
+  private async restoreMissingDetails(game: GameId): Promise<void> {
+    const generation = this.catalogGeneration[game];
+    for (const goal of this.store.goals().filter((item) => item.game === game && !this.catalog.entities().has(item.entityId))) {
+      if (generation !== this.catalogGeneration[game]) return;
+      const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
+      if (!entry) continue;
+      try {
+        await this.catalog.loadEntity(entry);
+      } catch (error) {
+        if (generation === this.catalogGeneration[game]) {
+          this.catalogError.set(`Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+    for (const weapon of this.store.weapons().filter((item) =>
+      item.game === game && !this.weaponCatalog.definitions().has(item.entityId))) {
+      if (generation !== this.catalogGeneration[game]) return;
+      const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === game);
+      if (!entry) continue;
+      try {
+        await this.weaponCatalog.loadDefinition(entry);
+      } catch (error) {
+        if (generation === this.catalogGeneration[game]) {
+          this.weaponError.set(`Some weapon costs are unavailable: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+  }
+
+  private async initializeEvents(game: GameId): Promise<void> {
+    await this.eventFeed.restore(game);
+    const refreshedAt = this.eventFeed.state()[game].refreshedAt;
+    if (!refreshedAt || (this.online() && Date.now() - Date.parse(refreshedAt) >= EVENT_REFRESH_MS)) {
+      await this.refreshEvents(game);
+    }
+  }
+
+  private async refreshEvents(game: GameId): Promise<void> {
+    this.lastEventAttempt[game] = Date.now();
+    await this.eventFeed.load(game);
+  }
+
+  private refreshDue(): void {
+    if (!this.online()) return;
+    const now = Date.now();
+    for (const game of this.games) {
+      const gameState = this.gameData()[game.id];
+      if (!gameState.loading && (!gameState.refreshedAt || gameState.error ||
+          now - Date.parse(gameState.refreshedAt) >= GAME_REFRESH_MS) &&
+          now - this.lastGameAttempt[game.id] >= EVENT_REFRESH_MS) {
+        void this.loadGame(game.id);
+      }
+      const event = this.eventFeed.state()[game.id];
+      if (!event.loading && (!event.refreshedAt || event.error ||
+          now - Date.parse(event.refreshedAt) >= EVENT_REFRESH_MS) &&
+          now - this.lastEventAttempt[game.id] >= EVENT_REFRESH_MS) {
+        void this.refreshEvents(game.id);
+      }
+    }
+  }
+
+  async refreshData(): Promise<void> {
+    if (this.dataBusy()) return;
+    this.refreshing.set(true);
+    try {
+      await Promise.all([this.loadCatalog(), ...this.games.map((game) => this.refreshEvents(game.id))]);
+    } finally {
+      this.refreshing.set(false);
+    }
   }
 
   async loadCatalog(): Promise<void> {
+    this.catalogError.set('');
     this.weaponError.set('');
     await Promise.all(this.games.map((game) => this.loadGame(game.id)));
   }
@@ -228,14 +413,26 @@ export class PlannerComponent {
     this.weaponCatalog.invalidate('zzz');
     this.catalogError.set('');
     this.weaponError.set('');
-    void this.loadGame('zzz');
+    this.catalogGeneration.zzz++;
+    this.gameData.update((state) => ({ ...state, zzz: initialGameDataState() }));
+    void this.initializeGame('zzz');
   }
 
   private async loadGame(game: GameId): Promise<void> {
     const generation = ++this.catalogGeneration[game];
+    this.lastGameAttempt[game] = Date.now();
+    const previousState = this.gameData()[game];
+    const previous = previousState.refreshedAt
+      ? this.gameSnapshot(game, this.zzzDataMode(), previousState.refreshedAt) : null;
+    this.gameData.update((state) => ({ ...state, [game]: { ...state[game], loading: true, error: null } }));
     if (game === 'zzz') this.weaponCatalog.invalidate(game);
     await this.catalog.load(game, this.zzzDataMode());
     if (generation !== this.catalogGeneration[game]) return;
+    if (!this.catalog.status()[game].startsWith('Loaded')) {
+      this.restoreFailedGame(game, previous, this.catalog.status()[game]);
+      return;
+    }
+    let detailError: string | null = null;
     const restoreGoals = this.store.goals().filter((item) => item.game === game).map(async (goal) => {
       const entry = this.catalog.entries().find((item) => item.id === goal.entityId);
       if (entry) {
@@ -244,12 +441,18 @@ export class PlannerComponent {
         } catch (error) {
           if (generation === this.catalogGeneration[game]) {
             this.catalogError.set(`Could not restore ${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
+            detailError = this.catalogError();
           }
         }
       }
     });
     await this.weaponCatalog.load(game);
     if (generation !== this.catalogGeneration[game]) return;
+    if (!this.weaponCatalog.status()[game].startsWith('Loaded')) {
+      await Promise.all(restoreGoals);
+      if (generation === this.catalogGeneration[game]) this.restoreFailedGame(game, previous, this.weaponCatalog.status()[game]);
+      return;
+    }
     for (const weapon of this.store.weapons().filter((item) => item.game === game)) {
       const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === weapon.game);
       if (!entry) continue;
@@ -258,10 +461,29 @@ export class PlannerComponent {
       } catch (error) {
         if (generation === this.catalogGeneration[game]) {
           this.weaponError.set(`Some weapon costs are unavailable: ${error instanceof Error ? error.message : String(error)}`);
+          detailError = this.weaponError();
         }
       }
     }
     await Promise.all(restoreGoals);
+    if (generation !== this.catalogGeneration[game]) return;
+    if (detailError) {
+      this.restoreFailedGame(game, previous, detailError);
+      return;
+    }
+    this.gameData.update((state) => ({
+      ...state, [game]: { refreshedAt: new Date().toISOString(), cached: false, loading: false, error: null },
+    }));
+  }
+
+  private restoreFailedGame(game: GameId, previous: GameCache | null, error: string): void {
+    if (previous && isGameCache(previous, game, previous.mode)) {
+      this.catalog.restore(game, previous.catalog);
+      this.weaponCatalog.restore(game, previous.weapons);
+    }
+    this.gameData.update((state) => ({
+      ...state, [game]: { ...state[game], loading: false, cached: !!previous, error },
+    }));
   }
 
   openCharacterDialog(goal?: Goal): void {
@@ -280,6 +502,19 @@ export class PlannerComponent {
     this.dialog.open(CharacterModalComponent, {
       data, width: '760px', maxWidth: '95vw', maxHeight: '90vh',
       ariaLabel: goal ? 'Edit character build' : 'Add character',
+    });
+  }
+
+  confirmUpdate(): void {
+    this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
+      data: {
+        title: 'Update available',
+        message: 'Reload to use the update? Unsaved dialog edits will be lost.',
+        confirmLabel: 'Reload',
+      },
+      width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm app update',
+    }).afterClosed().subscribe((result) => {
+      if (result?.confirmed) window.location.reload();
     });
   }
 

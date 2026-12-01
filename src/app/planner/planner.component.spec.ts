@@ -18,6 +18,8 @@ import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
 import { WeaponDefinition, WeaponEntry } from './data/weapon-progression';
 import { EventFeed } from './services/event-feed';
+import { AppUpdate } from './services/app-update';
+import { PlannerCache } from './services/planner-cache';
 import { localEventInput } from './services/event-time';
 
 describe('planner dialogs', () => {
@@ -42,13 +44,21 @@ describe('planner dialogs', () => {
       imports: [PlannerComponent],
       providers: [
         provideNoopAnimations(),
+        { provide: AppUpdate, useValue: {
+          version: 'test', build: 'test', ready: signal(false), error: signal(''),
+        } },
+        { provide: PlannerCache, useValue: {
+          error: signal(''), read: async () => undefined, write: async () => {}, report: () => {},
+        } },
         { provide: PlannerStorage, useValue: { load: () => structuredClone(EMPTY_STATE), save: () => {} } },
         { provide: CatalogService, useValue: {
           entries: signal([entry]), entities, materials: signal(new Map([['zzz:1', {
             id: 'zzz:1', game: 'zzz', name: 'Material', iconUrl: 'https://static.nanoka.cc/assets/zzz/IconCoin.webp',
           }]])),
-          status: signal({ zzz: 'Test', wuwa: 'Test', endfield: 'Test' }), load: async () => {},
+          status: signal({ zzz: 'Loaded test', wuwa: 'Loaded test', endfield: 'Loaded test' }), load: async () => {},
           zzzSource: signal(null),
+          snapshot: () => ({ entries: [], entities: [], materials: [], status: 'Loaded test', zzzSource: null, endfield: null }),
+          restore: () => {},
           invalidate: () => {},
           loadEntity: async () => {
             entities.update((value) => new Map(value).set(entity.id, entity));
@@ -57,7 +67,9 @@ describe('planner dialogs', () => {
         } },
         { provide: WeaponCatalog, useValue: {
           entries: signal([weaponEntry]), definitions: signal(new Map([[weaponEntry.id, weaponDefinition]])),
-          status: signal({ zzz: 'Test', wuwa: 'Test', endfield: 'Test' }),
+          status: signal({ zzz: 'Loaded test', wuwa: 'Loaded test', endfield: 'Loaded test' }),
+          snapshot: () => ({ entries: [], definitions: [], status: 'Loaded test', wuwaLevels: null, endfield: null }),
+          restore: () => {},
           load: async () => {}, invalidate: () => {}, loadDefinition: async () => weaponDefinition,
         } },
         { provide: EventFeed, useValue: {
@@ -66,7 +78,7 @@ describe('planner dialogs', () => {
             wuwa: { events: [], version: null, loading: false, error: null, refreshedAt: null },
             endfield: { events: [], version: null, loading: false, error: null, refreshedAt: null },
           }),
-          load: async () => {},
+          load: async () => {}, restore: async () => {},
         } },
       ],
     }).compileComponents();
@@ -135,6 +147,97 @@ describe('planner dialogs', () => {
     expect(buttons[0].getBoundingClientRect().left - bounds.left).toBeLessThan(32);
     expect(bounds.right - buttons[buttons.length - 1].getBoundingClientRect().right).toBeLessThan(32);
   }
+
+  it('restores a cached game offline and marks affected tab titles as potentially stale', fakeAsync(() => {
+    const savedEntry = { ...entry, sourceVersion: '3.3' };
+    const cached = {
+      schema: 1, game: 'zzz', mode: 'live', refreshedAt: new Date().toISOString(),
+      catalog: { entries: [savedEntry], entities: [{ ...entity, sourceVersion: '3.3' }],
+        materials: [{ id: 'zzz:1', game: 'zzz' as const, name: 'Material' }],
+        status: 'Loaded live dataset 3.3', zzzSource: { mode: 'live' as const, version: '3.3' }, endfield: null },
+      weapons: { entries: [{ ...weaponEntry, sourceVersion: '3.3' }], definitions: [weaponDefinition],
+        status: 'Loaded weapon data', wuwaLevels: null, endfield: null },
+    };
+    const cache = TestBed.inject(PlannerCache);
+    spyOn(cache, 'read').and.callFake(async (key) => key === 'game:zzz:live' ? cached : undefined);
+    const restoreCatalog = spyOn(TestBed.inject(CatalogService), 'restore');
+    const restoreWeapons = spyOn(TestBed.inject(WeaponCatalog), 'restore');
+    spyOnProperty(navigator, 'onLine', 'get').and.returnValue(false);
+    const fixture = TestBed.createComponent(PlannerComponent);
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(restoreCatalog).toHaveBeenCalledWith('zzz', cached.catalog);
+    expect(restoreWeapons).toHaveBeenCalledWith('zzz', cached.weapons);
+    expect(fixture.componentInstance.gameData().zzz.cached).toBeTrue();
+    expect(fixture.nativeElement.querySelector('#goals-tab').getAttribute('aria-label')).toContain('data may be stale');
+    expect(fixture.nativeElement.querySelector('#goals-tab mat-icon')?.textContent).toContain('warning');
+    fixture.destroy();
+  }));
+
+  it('retains the last coherent cache and refresh time when a game refresh fails', fakeAsync(() => {
+    const savedEntry = { ...entry, sourceVersion: '3.3' };
+    const cached = {
+      schema: 1, game: 'zzz', mode: 'live', refreshedAt: new Date().toISOString(),
+      catalog: { entries: [savedEntry], entities: [], materials: [{ id: 'zzz:1', game: 'zzz' as const, name: 'Material' }],
+        status: 'Loaded live dataset 3.3', zzzSource: { mode: 'live' as const, version: '3.3' }, endfield: null },
+      weapons: { entries: [{ ...weaponEntry, sourceVersion: '3.3' }], definitions: [],
+        status: 'Loaded weapon data', wuwaLevels: null, endfield: null },
+    };
+    spyOn(TestBed.inject(PlannerCache), 'read').and.callFake(async (key) => key === 'game:zzz:live' ? cached : undefined);
+    const catalog = TestBed.inject(CatalogService);
+    const weapons = TestBed.inject(WeaponCatalog);
+    spyOn(catalog, 'snapshot').and.returnValue(cached.catalog);
+    spyOn(weapons, 'snapshot').and.returnValue(cached.weapons);
+    const restore = spyOn(catalog, 'restore');
+    spyOn(catalog, 'load').and.callFake(async (game) => {
+      if (game === 'zzz') catalog.status.update((status) => ({ ...status, zzz: 'Unable to load: HTTP 503' }));
+    });
+    const fixture = TestBed.createComponent(PlannerComponent);
+    flushMicrotasks();
+    void fixture.componentInstance.loadCatalog();
+    flushMicrotasks();
+    expect(restore).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.gameData().zzz.refreshedAt).toBe(cached.refreshedAt);
+    expect(fixture.componentInstance.gameData().zzz.error).toContain('503');
+    expect(fixture.componentInstance.gameData().zzz.cached).toBeTrue();
+    fixture.destroy();
+  }));
+
+  it('marks game data and event feeds stale only after their respective refresh intervals', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.filter.set('zzz');
+    component.online.set(true);
+    component.now.set(new Date('2026-12-01T23:59:59Z'));
+    component.gameData.update((state) => ({
+      ...state, zzz: { refreshedAt: '2026-12-01T00:00:00Z', cached: true, loading: false, error: null },
+    }));
+    component.eventFeed.state.update((state) => ({
+      ...state, zzz: { ...state.zzz, refreshedAt: '2026-12-01T23:00:00Z' },
+    }));
+    expect(component.staleGames()).toBeFalse();
+    expect(component.staleEvents()).toBeFalse();
+    component.now.set(new Date('2026-12-02T00:00:00Z'));
+    expect(component.staleGames()).toBeTrue();
+    expect(component.staleEvents()).toBeTrue();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#events-tab').getAttribute('aria-label')).toContain('Manage settings');
+    fixture.destroy();
+  });
+
+  it('offers an explicit reload confirmation only after an app update is ready', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-label="Update available"]')).toBeNull();
+    TestBed.inject(AppUpdate).ready.set(true);
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('[aria-label="Update available"]').click();
+    flushMicrotasks();
+    expect(overlay.textContent).toContain('Unsaved dialog edits will be lost');
+    clickText(overlay, 'Cancel');
+    flushMicrotasks();
+    fixture.destroy();
+  }));
 
   it('switches sections with accessible tabs and keeps collapsed warnings visible', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -243,7 +346,7 @@ describe('planner dialogs', () => {
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
-    const sections = root.querySelectorAll<HTMLElement>('#settings-panel section');
+    const sections = root.querySelectorAll<HTMLElement>('#settings-panel .game-settings');
     expect(sections.length).toBe(3);
     expect(sections[0].textContent).toContain('Zenless Zone Zero');
     expect(sections[0].textContent).toContain("Nanoka's live dataset");
@@ -261,8 +364,8 @@ describe('planner dialogs', () => {
     expect(sections[2].textContent).toContain('Weapons: Weapon data unavailable: HTTP 503');
     expect(root.querySelector('#weapons-panel')?.textContent).not.toContain('Loaded weapon data');
     expect(root.querySelector('#weapons-panel [aria-label="Toggle weapon data information"]')).toBeNull();
-    const retry = spyOn(component, 'loadCatalog');
-    clickText(root.querySelector('#settings-panel')!, 'Retry data sources');
+    const retry = spyOn(component, 'loadCatalog').and.resolveTo();
+    clickText(root.querySelector('#settings-panel')!, 'Refresh data');
     expect(retry).toHaveBeenCalled();
     fixture.destroy();
   });
@@ -294,7 +397,7 @@ describe('planner dialogs', () => {
     expect(cards[1].textContent).toContain('Manual ended');
     expect(cards[1].querySelectorAll('button').length).toBe(2);
     expect(component.store.exportJson()).not.toContain('Automatic');
-    expect(root.querySelector('.events-card')?.textContent).toContain('Manage settings');
+    expect(root.querySelector('#events-tab')?.getAttribute('aria-label')).toContain('Manage settings');
     const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show ended events"]')!;
     toggle.click();
     fixture.detectChanges();
@@ -308,14 +411,18 @@ describe('planner dialogs', () => {
     expect(component.visibleEvents()).toEqual([]);
     component.activeTab.set('settings');
     fixture.detectChanges();
-    const sections = root.querySelectorAll<HTMLElement>('#settings-panel section');
+    const sections = root.querySelectorAll<HTMLElement>('#settings-panel .game-settings');
     expect(sections[0].textContent).toContain('Unable to refresh: HTTP 503');
     expect(sections[0].textContent).toContain('previous results may be stale');
     expect(sections[0].textContent).toContain(component.eventDate('2026-11-30T00:00:00Z'));
     expect(sections[1].textContent).toContain('Loading...');
     expect(sections[2].textContent).toContain('Never');
-    sections[0].querySelector<HTMLButtonElement>('[aria-label="Refresh Zenless Zone Zero events"]')!.click();
+    feed.state.update((state) => ({ ...state, wuwa: { ...state.wuwa, loading: false } }));
+    fixture.detectChanges();
+    clickText(root.querySelector('#settings-panel')!, 'Refresh data');
     expect(refresh).toHaveBeenCalledWith('zzz');
+    expect(refresh).toHaveBeenCalledWith('wuwa');
+    expect(refresh).toHaveBeenCalledWith('endfield');
     fixture.destroy();
     const reopened = TestBed.createComponent(PlannerComponent);
     expect(reopened.componentInstance.showEndedEvents()).toBeFalse();
@@ -406,7 +513,7 @@ describe('planner dialogs', () => {
     expect(headings('app-planner-goals')).toEqual(expected);
     expect(headings('app-planner-weapons')).toEqual(expected);
     expect(headings('app-planner-stamina')).toEqual(expected);
-    expect(headings('#settings-panel section')).toEqual(expected);
+    expect(headings('#settings-panel .game-settings')).toEqual(expected);
     expect(headings('app-planner-materials')).toEqual([expected[0]]);
 
     component.catalog.zzzSource.set({ mode: 'live', version: '3.3' });
@@ -416,7 +523,7 @@ describe('planner dialogs', () => {
     component.catalog.zzzSource.set({ mode: 'beta', version: '3.5' });
     fixture.detectChanges();
     for (const selector of ['app-planner-events', 'app-planner-goals', 'app-planner-weapons',
-      'app-planner-stamina', 'app-planner-materials', '#settings-panel section']) {
+      'app-planner-stamina', 'app-planner-materials', '#settings-panel .game-settings']) {
       expect(headings(selector)[0]).toBe('Zenless Zone Zero (3.5 Beta)');
     }
 

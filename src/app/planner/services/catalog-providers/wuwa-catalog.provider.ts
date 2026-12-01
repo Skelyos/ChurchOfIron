@@ -3,6 +3,7 @@ import { CatalogEntry } from '../../data/catalog-common';
 import { parseWuwaDetail, parseWuwaIndex, parseWuwaMaterials } from '../../data/wuwa-catalog';
 import { PlannerEntity } from '../../models/planner.model';
 import { CatalogProvider, CatalogSnapshot } from './catalog-provider';
+import { fetchSource } from '../source-fetch';
 
 const WUWA_BASE = 'https://api-v2.encore.moe/api/en';
 
@@ -29,7 +30,7 @@ export class WuwaCatalogProvider implements CatalogProvider {
   }
 
   private async json(url: string): Promise<unknown> {
-    const response = await fetch(url);
+    const response = await fetchSource(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }

@@ -2,7 +2,12 @@
   <header class="page-header">
     <div>
       <p class="eyebrow">Game progression</p>
-      <h1>Planner</h1>
+      <h1>Planner
+        @if (appUpdate.ready()) {
+          <button mat-icon-button type="button" aria-label="Update available" title="Update available"
+            (click)="confirmUpdate()"><mat-icon>warning</mat-icon></button>
+        }
+      </h1>
       <p class="page-description">Track upgrade goals, materials, events, and stamina in one place.</p>
     </div>
     <div class="page-actions">
@@ -58,17 +63,29 @@
 
   <div class="planner-tabs" role="tablist" aria-label="Planner sections">
     <button mat-button type="button" role="tab" id="materials-tab" aria-controls="materials-panel"
+      [matTooltip]="staleGames() ? 'Data may be stale. Go to Manage settings to refresh data.' : ''"
+      [attr.aria-label]="staleGames() ? 'Materials: data may be stale. Go to Manage settings to refresh data.' : null"
       [class.active]="activeTab() === 'materials'" [attr.aria-selected]="activeTab() === 'materials'"
-      [attr.tabindex]="activeTab() === 'materials' ? 0 : -1" (click)="activeTab.set('materials')" (keydown)="onTabKeydown($event)">Materials</button>
+      [attr.tabindex]="activeTab() === 'materials' ? 0 : -1" (click)="activeTab.set('materials')" (keydown)="onTabKeydown($event)">Materials
+      @if (staleGames()) { <mat-icon aria-hidden="true">warning</mat-icon> }</button>
     <button mat-button type="button" role="tab" id="events-tab" aria-controls="events-panel"
+      [matTooltip]="staleEvents() ? 'Automatic event data may be stale. Go to Manage settings to refresh data.' : ''"
+      [attr.aria-label]="staleEvents() ? 'Events: automatic event data may be stale. Go to Manage settings to refresh data.' : null"
       [class.active]="activeTab() === 'events'" [attr.aria-selected]="activeTab() === 'events'"
-      [attr.tabindex]="activeTab() === 'events' ? 0 : -1" (click)="activeTab.set('events')" (keydown)="onTabKeydown($event)">Events</button>
+      [attr.tabindex]="activeTab() === 'events' ? 0 : -1" (click)="activeTab.set('events')" (keydown)="onTabKeydown($event)">Events
+      @if (staleEvents()) { <mat-icon aria-hidden="true">warning</mat-icon> }</button>
     <button mat-button type="button" role="tab" id="goals-tab" aria-controls="goals-panel"
+      [matTooltip]="staleGames() ? 'Data may be stale. Go to Manage settings to refresh data.' : ''"
+      [attr.aria-label]="staleGames() ? 'Goals: data may be stale. Go to Manage settings to refresh data.' : null"
       [class.active]="activeTab() === 'goals'" [attr.aria-selected]="activeTab() === 'goals'"
-      [attr.tabindex]="activeTab() === 'goals' ? 0 : -1" (click)="activeTab.set('goals')" (keydown)="onTabKeydown($event)">Goals</button>
+      [attr.tabindex]="activeTab() === 'goals' ? 0 : -1" (click)="activeTab.set('goals')" (keydown)="onTabKeydown($event)">Goals
+      @if (staleGames()) { <mat-icon aria-hidden="true">warning</mat-icon> }</button>
     <button mat-button type="button" role="tab" id="weapons-tab" aria-controls="weapons-panel"
+      [matTooltip]="staleGames() ? 'Data may be stale. Go to Manage settings to refresh data.' : ''"
+      [attr.aria-label]="staleGames() ? 'Weapons: data may be stale. Go to Manage settings to refresh data.' : null"
       [class.active]="activeTab() === 'weapons'" [attr.aria-selected]="activeTab() === 'weapons'"
-      [attr.tabindex]="activeTab() === 'weapons' ? 0 : -1" (click)="activeTab.set('weapons')" (keydown)="onTabKeydown($event)">Weapons</button>
+      [attr.tabindex]="activeTab() === 'weapons' ? 0 : -1" (click)="activeTab.set('weapons')" (keydown)="onTabKeydown($event)">Weapons
+      @if (staleGames()) { <mat-icon aria-hidden="true">warning</mat-icon> }</button>
     <button mat-button type="button" role="tab" id="settings-tab" aria-controls="settings-panel"
       [class.active]="activeTab() === 'settings'" [attr.aria-selected]="activeTab() === 'settings'"
       [attr.tabindex]="activeTab() === 'settings' ? 0 : -1" (click)="activeTab.set('settings')" (keydown)="onTabKeydown($event)">Manage settings</button>
@@ -114,8 +131,17 @@
   </div>
   <div role="tabpanel" id="settings-panel" aria-labelledby="settings-tab" [hidden]="activeTab() !== 'settings'">
     <app-planner-panel heading="Manage settings" subtitle="Choose the data used by the planner.">
+      <section aria-labelledby="settings-planner">
+        <h3 id="settings-planner">Planner</h3>
+        <p>App version: {{ appUpdate.version }} (build {{ appUpdate.build }})</p>
+        @if (appUpdate.error()) { <p class="error-message" role="alert">{{ appUpdate.error() }}</p> }
+        @if (cache.error()) { <p class="error-message" role="alert">{{ cache.error() }}</p> }
+        <button mat-button type="button" [disabled]="dataBusy()" (click)="refreshData()">
+          {{ refreshing() ? 'Refreshing data...' : 'Refresh data' }}
+        </button>
+      </section>
       @for (game of games; track game.id) {
-        <section [attr.aria-labelledby]="'settings-' + game.id">
+        <section class="game-settings" [attr.aria-labelledby]="'settings-' + game.id">
           <h3 [id]="'settings-' + game.id">{{ gameTitles().get(game.id) }}</h3>
           @if (game.id === 'zzz') {
             <mat-button-toggle-group aria-label="Zenless Zone Zero data version" [value]="zzzDataMode()"
@@ -133,6 +159,17 @@
           }
           <p role="status">Characters: {{ catalog.status()[game.id] }}<br />{{ game.id === 'zzz' ? 'W-Engines' : 'Weapons' }}: {{ weaponCatalog.status()[game.id] }}</p>
           <p role="status">
+            Game data:
+            @if (gameData()[game.id].loading) { Refreshing... }
+            @else if (gameData()[game.id].cached) { Cached }
+            @else if (gameData()[game.id].refreshedAt) { Loaded }
+            @else { Not loaded }
+            @if (isGameStale(game.id)) { (may be stale) }
+            @if (gameData()[game.id].error) { — {{ gameData()[game.id].error }} }
+            <br />Last refreshed:
+            @if (gameData()[game.id].refreshedAt; as refreshedAt) { {{ eventDate(refreshedAt) }} } @else { Never }
+          </p>
+          <p role="status">
             Events:
             @if (eventFeed.state()[game.id].loading) {
               Loading...
@@ -140,10 +177,12 @@
               Unable to refresh: {{ eventFeed.state()[game.id].error }}
               @if (eventFeed.state()[game.id].refreshedAt) { (previous results may be stale) }
             } @else if (eventFeed.state()[game.id].refreshedAt) {
-              Loaded @if (!eventFeed.state()[game.id].version) { (version unavailable) }
+              {{ eventFeed.state()[game.id].cached ? 'Cached' : 'Loaded' }}
+              @if (!eventFeed.state()[game.id].version) { (version unavailable) }
             } @else {
               Not loaded
             }
+            @if (isEventStale(game.id) && !eventFeed.state()[game.id].error) { (may be stale) }
             <br />Last refreshed:
             @if (eventFeed.state()[game.id].refreshedAt; as refreshedAt) {
               {{ eventDate(refreshedAt) }}
@@ -151,11 +190,8 @@
               Never
             }
           </p>
-          <button mat-button type="button" [disabled]="eventFeed.state()[game.id].loading"
-            [attr.aria-label]="'Refresh ' + game.name + ' events'" (click)="eventFeed.load(game.id)">Refresh events</button>
         </section>
       }
-      <button mat-button type="button" (click)="loadCatalog()">Retry data sources</button>
     </app-planner-panel>
   </div>
 </main>

@@ -3,6 +3,7 @@ import { CatalogEntry, object } from '../../data/catalog-common';
 import { parseZzzDetail, parseZzzIndex, parseZzzMaterials } from '../../data/zzz-catalog';
 import { PlannerEntity } from '../../models/planner.model';
 import { CatalogProvider, CatalogSnapshot, ZzzDataMode } from './catalog-provider';
+import { fetchSource } from '../source-fetch';
 
 const ZZZ_BASE = 'https://static.nanoka.cc/zzz';
 
@@ -39,7 +40,7 @@ export class ZzzCatalogProvider implements CatalogProvider {
   }
 
   private async json(url: string): Promise<unknown> {
-    const response = await fetch(url);
+    const response = await fetchSource(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }

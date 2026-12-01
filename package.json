@@ -5,10 +5,10 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build --configuration production",
+    "build": "node scripts/build.mjs",
     "test": "ng test",
     "lint": "ng lint",
-    "postinstall": "ng build --configuration production"
+    "postinstall": "npm run build"
   },
   "private": true,
   "dependencies": {
@@ -21,6 +21,7 @@
     "@angular/material": "^22.2.5",
     "@angular/platform-browser": "^22.2.4",
     "@angular/router": "^22.2.4",
+    "@angular/service-worker": "22.2.4",
     "express": "^4.17.1",
     "ramda": "^0.32.0",
     "rxjs": "^7.8.2",

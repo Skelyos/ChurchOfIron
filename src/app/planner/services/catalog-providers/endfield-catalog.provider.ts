@@ -4,7 +4,8 @@ import {
   parseEndfieldDetail, parseEndfieldIndex, parseEndfieldJson, parseEndfieldLevelPath, parseEndfieldMaterials,
 } from '../../data/endfield-catalog';
 import { PlannerEntity, UpgradePath } from '../../models/planner.model';
-import { CatalogProvider, CatalogSnapshot } from './catalog-provider';
+import { CatalogProvider, CatalogSnapshot, EndfieldCatalogState } from './catalog-provider';
+import { fetchSource } from '../source-fetch';
 
 const ENDFIELD_BASE = 'https://endfield-assets.fffdan.com';
 
@@ -14,6 +15,17 @@ export class EndfieldCatalogProvider implements CatalogProvider {
   private loadedVersion: string | null = null;
   private levelPath: UpgradePath | null = null;
   private characterTranslations: unknown | null = null;
+
+  snapshot(): EndfieldCatalogState | null {
+    if (!this.loadedVersion || !this.levelPath || !this.characterTranslations) return null;
+    return { version: this.loadedVersion, levelPath: this.levelPath, characterTranslations: this.characterTranslations };
+  }
+
+  restore(state: EndfieldCatalogState): void {
+    this.loadedVersion = state.version;
+    this.levelPath = state.levelPath;
+    this.characterTranslations = state.characterTranslations;
+  }
 
   async loadCatalog(): Promise<CatalogSnapshot> {
     const version = await this.version();
@@ -29,14 +41,12 @@ export class EndfieldCatalogProvider implements CatalogProvider {
     const materials = parseEndfieldMaterials(items, itemNames);
     const levelPath = parseEndfieldLevelPath(levels);
     if (!entries.length || !materials.size) throw new Error('Empty catalog');
-    this.loadedVersion = version;
-    this.levelPath = levelPath;
-    this.characterTranslations = names;
     return {
       entries,
       materials,
       status: `Loaded Endfield Assets ${version}; release status unverified`,
       replaceGameMaterials: true,
+      endfield: { version, levelPath, characterTranslations: names },
     };
   }
 
@@ -57,13 +67,13 @@ export class EndfieldCatalogProvider implements CatalogProvider {
   }
 
   private async json(path: string): Promise<unknown> {
-    const response = await fetch(`${ENDFIELD_BASE}${path}`);
+    const response = await fetchSource(`${ENDFIELD_BASE}${path}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return parseEndfieldJson(await response.text());
   }
 
   private async version(): Promise<string> {
-    const response = await fetch(`${ENDFIELD_BASE}/version`);
+    const response = await fetchSource(`${ENDFIELD_BASE}/version`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const version = (await response.text()).trim();
     if (!version) throw new Error('Missing Endfield source version');

@@ -1,6 +1,8 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import { object } from '../data/catalog-common';
 import { AutomaticPlannerEvent, GameId } from '../models/planner.model';
+import { isEventCache, PlannerCache } from './planner-cache';
+import { fetchSource } from './source-fetch';
 
 interface EventFeedState {
   events: AutomaticPlannerEvent[];
@@ -8,6 +10,7 @@ interface EventFeedState {
   loading: boolean;
   error: string | null;
   refreshedAt: string | null;
+  cached: boolean;
 }
 
 const FEED_NAMES: Record<GameId, string> = { zzz: 'zzz', wuwa: 'ww', endfield: 'end' };
@@ -76,27 +79,50 @@ export function parseEventFeed(game: GameId, value: unknown): { events: Automati
 }
 
 function initialState(): EventFeedState {
-  return { events: [], version: null, loading: false, error: null, refreshedAt: null };
+  return { events: [], version: null, loading: false, error: null, refreshedAt: null, cached: false };
 }
 
 @Injectable({ providedIn: 'root' })
 export class EventFeed {
+  private readonly cache = inject(PlannerCache);
   readonly state = signal<Record<GameId, EventFeedState>>({
     zzz: initialState(), wuwa: initialState(), endfield: initialState(),
   });
   private readonly generation: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
 
+  async restore(game: GameId): Promise<void> {
+    const generation = this.generation[game];
+    try {
+      const cached = await this.cache.read(`events:${game}`);
+      if (cached === undefined || generation !== this.generation[game]) return;
+      if (!isEventCache(cached, game)) throw new Error(`Invalid ${game} event cache`);
+      const { events, version } = parseEventFeed(game, cached.data);
+      this.state.update((state) => ({
+        ...state, [game]: { events, version, loading: false, error: null, refreshedAt: cached.refreshedAt, cached: true },
+      }));
+    } catch (error) {
+      this.cache.report(error);
+    }
+  }
+
   async load(game: GameId): Promise<void> {
     const generation = ++this.generation[game];
     this.state.update((state) => ({ ...state, [game]: { ...state[game], loading: true, error: null } }));
     try {
-      const response = await fetch(`https://starrailassistant.top/api/v1/activity/${FEED_NAMES[game]}-en-US.json`);
+      const response = await fetchSource(`https://starrailassistant.top/api/v1/activity/${FEED_NAMES[game]}-en-US.json`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const { events, version } = parseEventFeed(game, await response.json());
+      const data: unknown = await response.json();
+      const { events, version } = parseEventFeed(game, data);
       if (generation !== this.generation[game]) return;
+      const refreshedAt = new Date().toISOString();
       this.state.update((state) => ({
-        ...state, [game]: { events, version, loading: false, error: null, refreshedAt: new Date().toISOString() },
+        ...state, [game]: { events, version, loading: false, error: null, refreshedAt, cached: false },
       }));
+      try {
+        await this.cache.write(`events:${game}`, { schema: 1, game, refreshedAt, data });
+      } catch (error) {
+        this.cache.report(error);
+      }
     } catch (error) {
       if (generation !== this.generation[game]) return;
       const message = error instanceof Error ? error.message : String(error);

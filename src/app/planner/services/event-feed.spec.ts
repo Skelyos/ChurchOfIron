@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { EventFeed, parseEventFeed } from './event-feed';
+import { PlannerCache } from './planner-cache';
 
 const activity = {
   name: 'Test activity', description: 'Details',
@@ -7,6 +8,34 @@ const activity = {
 };
 
 describe('event feed', () => {
+  it('restores a validated last-successful feed and keeps its timestamp after a failed refresh', async () => {
+    let saved: unknown;
+    const cache = {
+      read: async () => saved,
+      write: async (_key: string, value: unknown) => { saved = structuredClone(value); },
+      report: jasmine.createSpy('report'),
+    };
+    TestBed.configureTestingModule({ providers: [{ provide: PlannerCache, useValue: cache }] });
+    const fetchSpy = spyOn(window, 'fetch').and.resolveTo(new Response(JSON.stringify({
+      version: '3.3', activities: [activity],
+    })));
+    const feed = TestBed.inject(EventFeed);
+    await feed.load('zzz');
+    const timestamp = feed.state().zzz.refreshedAt;
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: PlannerCache, useValue: cache }] });
+    const restored = TestBed.inject(EventFeed);
+    await restored.restore('zzz');
+    expect(restored.state().zzz.events[0].name).toBe('Test activity');
+    expect(restored.state().zzz.cached).toBeTrue();
+    fetchSpy.and.resolveTo(new Response('', { status: 503 }));
+    await restored.load('zzz');
+    expect(restored.state().zzz.refreshedAt).toBe(timestamp);
+    expect(restored.state().zzz.error).toContain('503');
+    expect(restored.state().zzz.events.length).toBe(1);
+    expect(cache.report).not.toHaveBeenCalled();
+  });
+
   it('parses activities in UTC+8 and includes Endfield banners with distinct identities', () => {
     const data = { version: '1.7', activities: [activity, { ...activity, startTime: '2026-12-01T05:00:00' }],
       pools: [{ name: 'Banner', startTime: activity.startTime, endTime: activity.endTime }] };

@@ -6,11 +6,20 @@ import { experienceGroup } from '../data/character-experience';
 import { WeaponDefinition, WeaponEntry } from '../data/weapon-progression';
 import { GameId } from '../models/planner.model';
 import { CatalogService } from './catalog-service';
+import { fetchSource } from './source-fetch';
 
 const ZZZ_BASE = 'https://static.nanoka.cc/zzz';
 const WUWA_BASE = 'https://api-v2.encore.moe/api/en';
 const WUWA_LEVELS = 'https://raw.githubusercontent.com/Dimbreath/WutheringData/4bd1594354e73542371415addd81f2b80f278d3a/ConfigDB/WeaponLevel.json';
 const ENDFIELD_BASE = 'https://endfield-assets.fffdan.com';
+
+export interface CachedWeapons {
+  entries: WeaponEntry[];
+  definitions: WeaponDefinition[];
+  status: string;
+  wuwaLevels: unknown;
+  endfield: { basics: unknown; levels: unknown; promotions: unknown; version: string } | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class WeaponCatalog {
@@ -22,6 +31,28 @@ export class WeaponCatalog {
   private endfieldData: { basics: unknown; levels: unknown; promotions: unknown; version: string } | null = null;
   private readonly pending = new Map<string, { generation: number; task: Promise<WeaponDefinition> }>();
   private readonly generation: Record<GameId, number> = { zzz: 0, wuwa: 0, endfield: 0 };
+
+  snapshot(game: GameId): CachedWeapons {
+    return {
+      entries: this.entries().filter((entry) => entry.game === game),
+      definitions: [...this.definitions().values()].filter((item) => item.game === game),
+      status: this.status()[game],
+      wuwaLevels: game === 'wuwa' ? this.wuwaLevels : null,
+      endfield: game === 'endfield' ? this.endfieldData : null,
+    };
+  }
+
+  restore(game: GameId, snapshot: CachedWeapons): void {
+    this.generation[game]++;
+    this.entries.update((existing) => [...existing.filter((entry) => entry.game !== game), ...snapshot.entries]);
+    this.definitions.update((existing) => new Map([
+      ...[...existing].filter(([, item]) => item.game !== game),
+      ...snapshot.definitions.map((item) => [item.id, item] as const),
+    ]));
+    if (game === 'wuwa') this.wuwaLevels = snapshot.wuwaLevels;
+    if (game === 'endfield') this.endfieldData = snapshot.endfield;
+    this.status.update((status) => ({ ...status, [game]: snapshot.status }));
+  }
 
   invalidate(game: GameId): void {
     this.generation[game]++;
@@ -129,19 +160,19 @@ export class WeaponCatalog {
   }
 
   private async json(url: string): Promise<unknown> {
-    const response = await fetch(url);
+    const response = await fetchSource(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
 
   private async endfieldJson(path: string): Promise<unknown> {
-    const response = await fetch(`${ENDFIELD_BASE}${path}`);
+    const response = await fetchSource(`${ENDFIELD_BASE}${path}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return parseEndfieldJson(await response.text());
   }
 
   private async version(): Promise<string> {
-    const response = await fetch(`${ENDFIELD_BASE}/version`);
+    const response = await fetchSource(`${ENDFIELD_BASE}/version`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const version = (await response.text()).trim();
     if (!version) throw new Error('Missing Endfield source version');
