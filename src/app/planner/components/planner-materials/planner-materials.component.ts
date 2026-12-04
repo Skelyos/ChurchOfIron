@@ -20,6 +20,8 @@ const TIER_BORDER_COLORS: Record<GameId, Partial<Record<number, string>>> = {
   endfield: { 1: '#aeb6c2', 2: '#70c98a', 3: '#68aef0', 4: '#ae83e7', 5: '#e8b85b', 6: '#e8894f' },
 };
 
+const TOP_SKILL_ITEMS = new Set(['zzz:100941', 'endfield:item_char_skill_crown']);
+
 const ZZZ_SKILL_CHIP_TYPES: Record<string, string> = {
   '0': 'physical', '1': 'burn', '2': 'freeze', '3': 'shock',
   '5': 'ether', '6': 'windbite', '7': 'lumiflux',
@@ -128,6 +130,10 @@ export class PlannerMaterialsComponent {
     }
     if (aExperience || bExperience) return aExperience ? -1 : 1;
 
+    const aTop = TOP_SKILL_ITEMS.has(aId);
+    const bTop = TOP_SKILL_ITEMS.has(bId);
+    if (aTop || bTop) return aTop && bTop ? aId.localeCompare(bId) : aTop ? -1 : 1;
+
     const aChip = /^zzz:1001([123])([0123567])$/.exec(aId);
     const bChip = /^zzz:1001([123])([0123567])$/.exec(bId);
     if (aChip && bChip) {
@@ -142,6 +148,7 @@ export class PlannerMaterialsComponent {
     const aRepresentative = familyNames.get(aFamily);
     const bRepresentative = familyNames.get(bFamily);
     return Number(!aRepresentative?.tier) - Number(!bRepresentative?.tier) ||
+      (bRepresentative?.tier ?? 0) - (aRepresentative?.tier ?? 0) ||
       (aRepresentative?.name ?? a?.name ?? aId).localeCompare(bRepresentative?.name ?? b?.name ?? bId) ||
       aFamily.localeCompare(bFamily) ||
       (b?.tier ?? 0) - (a?.tier ?? 0) ||

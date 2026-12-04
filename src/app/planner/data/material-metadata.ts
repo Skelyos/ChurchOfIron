@@ -13,6 +13,7 @@ const ENDFIELD_MATERIAL_FAMILIES: Record<string, string> = {
   'item_char_break_stage_3_4': 'character promotion',
   'item_char_skill_level_1_6': 'character skill',
   'item_char_skill_level_7_12': 'character skill',
+  'item_char_skill_level_10_12': 'character skill',
   'item_weapon_break_low': 'weapon promotion',
   'item_weapon_break_high': 'weapon promotion',
 };

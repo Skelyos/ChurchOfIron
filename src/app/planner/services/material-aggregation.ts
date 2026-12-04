@@ -20,16 +20,17 @@ function materialSection(game: GameId, path: UpgradePath): Omit<MaterialSection,
   if (path.id === CHARACTER_LEVEL_PATH) return { id: 'character-leveling', label: 'Character Leveling', order: 0 };
   if (game === 'zzz') {
     if (path.id === 'promotion') return { id: 'promotion', label: 'Promotion', order: 1 };
-    if (path.id === 'core') return { id: 'core-skill', label: 'Core Skill', order: 2 };
-    if (path.id.startsWith('skill:')) return { id: 'skill-leveling', label: 'Skill Leveling', order: 3 };
+    if (path.id === 'core') return { id: 'core-skill',     label: 'Core Skill', order: 5 };
+        if (path.id.startsWith('skill:')) return { id: 'skill-leveling', label: 'Skill Leveling', order: 6 };
   } else if (game === 'wuwa') {
     if (path.id === 'promotion') return { id: 'ascension', label: 'Ascension', order: 1 };
-    if (path.id.startsWith('skill:')) return { id: 'skill-leveling', label: 'Skill Leveling', order: 2 };
-    if (path.id.startsWith('node:')) return { id: 'stat-nodes', label: 'Stat Nodes', order: 3 };
+    if (path.id.startsWith('skill:') || path.id.startsWith('node:')) {
+      return { id: 'skill-leveling', label: 'Skill Leveling', order: 5 };
+    }
   } else {
     if (path.id === 'promotion') return { id: 'promotion', label: 'Promotion', order: 1 };
-    if (path.id.startsWith('ability:')) return { id: 'ability-matrix-skills', label: 'Ability Matrix Skills', order: 2 };
-    if (path.id.startsWith('matrix:')) return { id: 'ability-matrix-nodes', label: 'Ability Matrix Nodes', order: 3 };
+    if (path.id.startsWith('ability:')) return { id: 'ability-matrix-skills', label: 'Ability Matrix Skills', order: 5 };
+    if (path.id.startsWith('matrix:')) return { id: 'ability-matrix-nodes', label: 'Ability Matrix Nodes', order: 6 };
   }
   return { id: 'other-progression', label: 'Other Progression', order: 99 };
 }

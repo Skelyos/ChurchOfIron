@@ -291,17 +291,17 @@ describe('planner material display', () => {
     const root = fixture.nativeElement as HTMLElement;
     const cards = Array.from(root.querySelectorAll<HTMLElement>('.material-card'));
     expect(cards.map((card) => card.querySelector('h4')?.textContent?.trim())).toEqual([
-      'Buster Certification Seal', 'Basic Stun Certification Seal', "Pioneer's Certification Seal",
-      'Advanced Attack Certification Seal', 'Basic Attack Certification Seal', 'Seal of Contract',
+      'Seal of Contract', 'Buster Certification Seal', 'Basic Stun Certification Seal', "Pioneer's Certification Seal",
+      'Advanced Attack Certification Seal', 'Basic Attack Certification Seal',
     ]);
-    const icon = cards[2].querySelector<HTMLImageElement>('img')!;
+    const icon = cards[3].querySelector<HTMLImageElement>('img')!;
     expect(icon.style.borderColor).toBe('rgb(174, 131, 231)');
     icon.dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    const placeholder = cards[2].querySelector<HTMLElement>('.material-icon-placeholder')!;
+    const placeholder = cards[3].querySelector<HTMLElement>('.material-icon-placeholder')!;
     expect(placeholder.classList.contains('tier-border')).toBeTrue();
     expect(placeholder.style.borderColor).toBe('rgb(174, 131, 231)');
-    expect(cards[4].querySelector<HTMLElement>('.material-icon-placeholder')?.style.borderColor).toBe('rgb(174, 182, 194)');
+    expect(cards[5].querySelector<HTMLElement>('.material-icon-placeholder')?.style.borderColor).toBe('rgb(174, 182, 194)');
     fixture.destroy();
   });
 
@@ -314,13 +314,14 @@ describe('planner material display', () => {
     const sections = [
       { game: GAMES.find((game) => game.id === 'zzz')!, id: 'skill-leveling', ids: [
         'zzz:unknown', 'zzz:100110', 'zzz:other-chip', 'zzz:100131', 'zzz:100111',
-        'zzz:100130', 'zzz:high-b', 'zzz:high-a', 'zzz:character-exp',
+        'zzz:100130', 'zzz:high-b', 'zzz:high-a', 'zzz:character-exp', 'zzz:100941',
       ] },
       { game: GAMES.find((game) => game.id === 'wuwa')!, id: 'weapon-progression', ids: [
         'wuwa:low', 'wuwa:weapon-exp', 'wuwa:high',
       ] },
       { game: GAMES.find((game) => game.id === 'endfield')!, id: 'shared-materials', ids: [
         'endfield:low', 'endfield:combat-exp', 'endfield:carrier-exp', 'endfield:weapon-exp', 'endfield:high',
+        'endfield:item_char_skill_crown',
       ] },
     ];
     fixture.componentRef.setInput('groups', sections.map(({ game, id, ids }) => ({
@@ -334,6 +335,8 @@ describe('planner material display', () => {
       ['zzz:other-chip', { id: 'zzz:other-chip', game: 'zzz', name: 'W-Engine Chip', tier: 4 }],
       ['zzz:high-b', { id: 'zzz:high-b', game: 'zzz', name: 'Beta', tier: 3 }],
       ['zzz:high-a', { id: 'zzz:high-a', game: 'zzz', name: 'Alpha', tier: 3 }],
+      ['zzz:100941', { id: 'zzz:100941', game: 'zzz', name: 'Hamster Cage Pass', tier: 4 }],
+      ['endfield:item_char_skill_crown', { id: 'endfield:item_char_skill_crown', game: 'endfield', name: 'Mark of Perseverance', tier: 5 }],
       ['zzz:unknown', { id: 'zzz:unknown', game: 'zzz', name: 'Unknown' }],
       ['wuwa:low', { id: 'wuwa:low', game: 'wuwa', name: 'Low', tier: 1 }],
       ['wuwa:high', { id: 'wuwa:high', game: 'wuwa', name: 'High', tier: 5 }],
@@ -348,14 +351,14 @@ describe('planner material display', () => {
     const ids = () => fixture.componentInstance.displayGroups().map((group) =>
       group.sections[0].rows.map((item) => item.materialId));
     const expected = [
-      ['zzz:300003', 'zzz:300002', 'zzz:300001',
+      ['zzz:300003', 'zzz:300002', 'zzz:300001', 'zzz:100941',
         'zzz:100131', 'zzz:100111', 'zzz:100130', 'zzz:100110',
-        'zzz:high-a', 'zzz:high-b', 'zzz:other-chip', 'zzz:unknown'],
+        'zzz:other-chip', 'zzz:high-a', 'zzz:high-b', 'zzz:unknown'],
       ['wuwa:43020004', 'wuwa:43020003', 'wuwa:43020002', 'wuwa:43020001', 'wuwa:high', 'wuwa:low'],
       ['endfield:item_expcard_stage2_high', 'endfield:item_expcard_stage2_low',
         'endfield:item_expcard_stage1_high', 'endfield:item_expcard_stage1_mid', 'endfield:item_expcard_stage1_low',
         'endfield:item_weapon_expcard_high', 'endfield:item_weapon_expcard_mid', 'endfield:item_weapon_expcard_low',
-        'endfield:high', 'endfield:low'],
+        'endfield:item_char_skill_crown', 'endfield:high', 'endfield:low'],
     ];
     expect(ids()).toEqual(expected);
     fixture.componentInstance.selectedCharacter.set('character');
@@ -414,7 +417,7 @@ describe('planner material display', () => {
       ['zzz:101030', 'zzz:101020', 'zzz:101010'],
       ['wuwa:41100084', 'wuwa:41100083', 'wuwa:41100082', 'wuwa:41100081',
         'wuwa:43021024', 'wuwa:43021023', 'wuwa:43021022', 'wuwa:43021021'],
-      ['endfield:other', 'endfield:item_weapon_break_high', 'endfield:item_weapon_break_low'],
+      ['endfield:item_weapon_break_high', 'endfield:item_weapon_break_low', 'endfield:other'],
     ]);
     fixture.componentInstance.showCompleted.set(false);
     fixture.detectChanges();
