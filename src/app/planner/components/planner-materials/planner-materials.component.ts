@@ -4,6 +4,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { GameId, Inventory, Material } from '../../models/planner.model';
 import { EXPERIENCE_GROUPS, experienceGroup, planExperience } from '../../data/character-experience';
+import { materialSortFamily } from '../../data/material-metadata';
 import { DecimalPipe } from '@angular/common';
 import { MaterialGroup, MaterialRow } from './planner-materials.model';
 
@@ -17,6 +18,11 @@ const TIER_BORDER_COLORS: Record<GameId, Partial<Record<number, string>>> = {
   zzz: { 1: '#aeb6c2', 2: '#68aef0', 3: '#ae83e7', 4: '#e8b85b' },
   wuwa: { 1: '#aeb6c2', 2: '#70c98a', 3: '#68aef0', 4: '#ae83e7', 5: '#e8b85b' },
   endfield: { 1: '#aeb6c2', 2: '#70c98a', 3: '#68aef0', 4: '#ae83e7', 5: '#e8b85b', 6: '#e8894f' },
+};
+
+const ZZZ_SKILL_CHIP_TYPES: Record<string, string> = {
+  '0': 'physical', '1': 'burn', '2': 'freeze', '3': 'shock',
+  '5': 'ether', '6': 'windbite', '7': 'lumiflux',
 };
 
 export function materialTierBorderColor(material: Material | undefined): string | undefined {
@@ -45,6 +51,18 @@ export class PlannerMaterialsComponent {
     this.characters().some((character) => character.id === this.selectedCharacter()) ? this.selectedCharacter() : '');
   readonly unavailableIcons = signal(new Set<string>());
   readonly spriteLayouts = signal(new Map<string, 0 | 60 | 120 | null>());
+  private readonly familyNames = computed(() => {
+    const families = new Map<string, { tier: number; name: string }>();
+    for (const material of this.materials().values()) {
+      const family = materialSortFamily(material);
+      const previous = families.get(family);
+      const tier = material.tier ?? 0;
+      if (!previous || tier > previous.tier || (tier === previous.tier && material.name.localeCompare(previous.name) < 0)) {
+        families.set(family, { tier, name: material.name });
+      }
+    }
+    return families;
+  });
   readonly displayGroups = computed(() => this.groups().map((group) => ({
       ...group,
       sections: group.sections.map((section) => {
@@ -103,18 +121,31 @@ export class PlannerMaterialsComponent {
     const materials = this.materials();
     const a = materials.get(aId);
     const b = materials.get(bId);
-    const aName = a?.name ?? aId;
-    const bName = b?.name ?? bId;
     const aExperience = this.experienceItems.get(aId);
     const bExperience = this.experienceItems.get(bId);
-    const aFamily = aExperience ? materials.get(aExperience.group.items[0].id)?.family ?? aExperience.group.id :
-      a?.family ?? aName.toLocaleLowerCase();
-    const bFamily = bExperience ? materials.get(bExperience.group.items[0].id)?.family ?? bExperience.group.id :
-      b?.family ?? bName.toLocaleLowerCase();
-    return aFamily.localeCompare(bFamily) ||
-      (b?.tier ?? (bExperience ? bExperience.group.items.length - bExperience.index : 0)) -
-      (a?.tier ?? (aExperience ? aExperience.group.items.length - aExperience.index : 0)) ||
-      aName.localeCompare(bName) ||
+    if (aExperience && bExperience) {
+      return aExperience.group.id.localeCompare(bExperience.group.id) || aExperience.index - bExperience.index;
+    }
+    if (aExperience || bExperience) return aExperience ? -1 : 1;
+
+    const aChip = /^zzz:1001([123])([0123567])$/.exec(aId);
+    const bChip = /^zzz:1001([123])([0123567])$/.exec(bId);
+    if (aChip && bChip) {
+      return ZZZ_SKILL_CHIP_TYPES[aChip[2]].localeCompare(ZZZ_SKILL_CHIP_TYPES[bChip[2]]) ||
+        Number(bChip[1]) - Number(aChip[1]);
+    }
+    if (aChip || bChip) return aChip ? -1 : 1;
+
+    const aFamily = a ? materialSortFamily(a) : aId;
+    const bFamily = b ? materialSortFamily(b) : bId;
+    const familyNames = this.familyNames();
+    const aRepresentative = familyNames.get(aFamily);
+    const bRepresentative = familyNames.get(bFamily);
+    return Number(!aRepresentative?.tier) - Number(!bRepresentative?.tier) ||
+      (aRepresentative?.name ?? a?.name ?? aId).localeCompare(bRepresentative?.name ?? b?.name ?? bId) ||
+      aFamily.localeCompare(bFamily) ||
+      (b?.tier ?? 0) - (a?.tier ?? 0) ||
+      (a?.name ?? aId).localeCompare(b?.name ?? bId) ||
       aId.localeCompare(bId);
   }
 

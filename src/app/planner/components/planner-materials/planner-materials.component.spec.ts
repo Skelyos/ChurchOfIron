@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { parseZzzMaterials } from '../../data/zzz-catalog';
-import { GAMES, GameId } from '../../models/planner.model';
+import { GAMES, GameId, Material } from '../../models/planner.model';
 import { materialTierBorderColor, PlannerMaterialsComponent } from './planner-materials.component';
 
 describe('planner material display', () => {
@@ -266,7 +266,7 @@ describe('planner material display', () => {
     expect(materialTierBorderColor(undefined)).toBeUndefined();
   });
 
-  it('sorts promotion families by descending tier and retains borders when an icon fails', () => {
+  it('sorts promotion material families by highest-tier name and retains borders when an icon fails', () => {
     const materials = parseZzzMaterials({
       '100211': { name: 'Basic Attack Certification Seal', rank: 1 },
       '100221': { name: 'Advanced Attack Certification Seal', rank: 2 },
@@ -291,17 +291,137 @@ describe('planner material display', () => {
     const root = fixture.nativeElement as HTMLElement;
     const cards = Array.from(root.querySelectorAll<HTMLElement>('.material-card'));
     expect(cards.map((card) => card.querySelector('h4')?.textContent?.trim())).toEqual([
-      "Pioneer's Certification Seal", 'Advanced Attack Certification Seal', 'Basic Attack Certification Seal',
-      'Seal of Contract', 'Buster Certification Seal', 'Basic Stun Certification Seal',
+      'Buster Certification Seal', 'Basic Stun Certification Seal', "Pioneer's Certification Seal",
+      'Advanced Attack Certification Seal', 'Basic Attack Certification Seal', 'Seal of Contract',
     ]);
-    const icon = cards[0].querySelector<HTMLImageElement>('img')!;
+    const icon = cards[2].querySelector<HTMLImageElement>('img')!;
     expect(icon.style.borderColor).toBe('rgb(174, 131, 231)');
     icon.dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    const placeholder = cards[0].querySelector<HTMLElement>('.material-icon-placeholder')!;
+    const placeholder = cards[2].querySelector<HTMLElement>('.material-icon-placeholder')!;
     expect(placeholder.classList.contains('tier-border')).toBeTrue();
     expect(placeholder.style.borderColor).toBe('rgb(174, 131, 231)');
-    expect(cards[2].querySelector<HTMLElement>('.material-icon-placeholder')?.style.borderColor).toBe('rgb(174, 182, 194)');
+    expect(cards[4].querySelector<HTMLElement>('.material-icon-placeholder')?.style.borderColor).toBe('rgb(174, 182, 194)');
+    fixture.destroy();
+  });
+
+  it('prioritizes EXP and ZZZ skill chips in each section, then orders material families', () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const row = (materialId: string) => ({
+      materialId, required: 1, owned: 0, missing: 1,
+      characters: [{ id: 'character', name: 'Character', required: 1 }],
+    });
+    const sections = [
+      { game: GAMES.find((game) => game.id === 'zzz')!, id: 'skill-leveling', ids: [
+        'zzz:unknown', 'zzz:100110', 'zzz:other-chip', 'zzz:100131', 'zzz:100111',
+        'zzz:100130', 'zzz:high-b', 'zzz:high-a', 'zzz:character-exp',
+      ] },
+      { game: GAMES.find((game) => game.id === 'wuwa')!, id: 'weapon-progression', ids: [
+        'wuwa:low', 'wuwa:weapon-exp', 'wuwa:high',
+      ] },
+      { game: GAMES.find((game) => game.id === 'endfield')!, id: 'shared-materials', ids: [
+        'endfield:low', 'endfield:combat-exp', 'endfield:carrier-exp', 'endfield:weapon-exp', 'endfield:high',
+      ] },
+    ];
+    fixture.componentRef.setInput('groups', sections.map(({ game, id, ids }) => ({
+      game, sections: [{ id, label: id, rows: ids.map(row) }],
+    })));
+    fixture.componentRef.setInput('materials', new Map<string, Material>([
+      ['zzz:100110', { id: 'zzz:100110', game: 'zzz', name: 'Basic Physical Chip', tier: 1 }],
+      ['zzz:100130', { id: 'zzz:100130', game: 'zzz', name: 'Specialized Physical Chip', tier: 3 }],
+      ['zzz:100111', { id: 'zzz:100111', game: 'zzz', name: 'Basic Burn Chip', tier: 1 }],
+      ['zzz:100131', { id: 'zzz:100131', game: 'zzz', name: 'Specialized Burn Chip', tier: 3 }],
+      ['zzz:other-chip', { id: 'zzz:other-chip', game: 'zzz', name: 'W-Engine Chip', tier: 4 }],
+      ['zzz:high-b', { id: 'zzz:high-b', game: 'zzz', name: 'Beta', tier: 3 }],
+      ['zzz:high-a', { id: 'zzz:high-a', game: 'zzz', name: 'Alpha', tier: 3 }],
+      ['zzz:unknown', { id: 'zzz:unknown', game: 'zzz', name: 'Unknown' }],
+      ['wuwa:low', { id: 'wuwa:low', game: 'wuwa', name: 'Low', tier: 1 }],
+      ['wuwa:high', { id: 'wuwa:high', game: 'wuwa', name: 'High', tier: 5 }],
+      ['endfield:low', { id: 'endfield:low', game: 'endfield', name: 'Low', tier: 1 }],
+      ['endfield:high', { id: 'endfield:high', game: 'endfield', name: 'High', tier: 6 }],
+    ]));
+    fixture.componentRef.setInput('inventory', {});
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.componentRef.setInput('characters', [{ id: 'character', name: 'Character' }]);
+    fixture.detectChanges();
+
+    const ids = () => fixture.componentInstance.displayGroups().map((group) =>
+      group.sections[0].rows.map((item) => item.materialId));
+    const expected = [
+      ['zzz:300003', 'zzz:300002', 'zzz:300001',
+        'zzz:100131', 'zzz:100111', 'zzz:100130', 'zzz:100110',
+        'zzz:high-a', 'zzz:high-b', 'zzz:other-chip', 'zzz:unknown'],
+      ['wuwa:43020004', 'wuwa:43020003', 'wuwa:43020002', 'wuwa:43020001', 'wuwa:high', 'wuwa:low'],
+      ['endfield:item_expcard_stage2_high', 'endfield:item_expcard_stage2_low',
+        'endfield:item_expcard_stage1_high', 'endfield:item_expcard_stage1_mid', 'endfield:item_expcard_stage1_low',
+        'endfield:item_weapon_expcard_high', 'endfield:item_weapon_expcard_mid', 'endfield:item_weapon_expcard_low',
+        'endfield:high', 'endfield:low'],
+    ];
+    expect(ids()).toEqual(expected);
+    fixture.componentInstance.selectedCharacter.set('character');
+    fixture.componentRef.setInput('inventory', { 'wuwa:43020004': 1 });
+    fixture.detectChanges();
+    expect(ids()).toEqual(expected);
+    fixture.destroy();
+  });
+
+  it('groups named progression series using cached material metadata', () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const materials = new Map<string, Material>([
+      ['wuwa:41100084', { id: 'wuwa:41100084', game: 'wuwa', name: 'Intact Exoswarm Pendant', tier: 5, family: 'intact exoswarm pendant' }],
+      ['wuwa:41100083', { id: 'wuwa:41100083', game: 'wuwa', name: 'Chipped Exoswarm Pendant', tier: 4, family: 'chipped exoswarm pendant' }],
+      ['wuwa:41100082', { id: 'wuwa:41100082', game: 'wuwa', name: 'Worn Exoswarm Pendant', tier: 3, family: 'worn exoswarm pendant' }],
+      ['wuwa:41100081', { id: 'wuwa:41100081', game: 'wuwa', name: 'Fractured Exoswarm Pendant', tier: 2, family: 'fractured exoswarm pendant' }],
+      ['wuwa:43021024', { id: 'wuwa:43021024', game: 'wuwa', name: 'Reverb Combustor', tier: 5, family: 'reverb combustor' }],
+      ['wuwa:43021023', { id: 'wuwa:43021023', game: 'wuwa', name: 'Remnant Combustor', tier: 4, family: 'remnant combustor' }],
+      ['wuwa:43021022', { id: 'wuwa:43021022', game: 'wuwa', name: 'Aftertune Combustor', tier: 3, family: 'aftertune combustor' }],
+      ['wuwa:43021021', { id: 'wuwa:43021021', game: 'wuwa', name: 'Incomplete Combustor', tier: 2, family: 'incomplete combustor' }],
+      ['endfield:item_weapon_break_low', { id: 'endfield:item_weapon_break_low', game: 'endfield', name: 'Cast Die', tier: 3 }],
+      ['endfield:item_weapon_break_high', { id: 'endfield:item_weapon_break_high', game: 'endfield', name: 'Heavy Cast Die', tier: 4 }],
+      ['endfield:other', { id: 'endfield:other', game: 'endfield', name: 'Gem', tier: 3 }],
+      ['zzz:101010', { id: 'zzz:101010', game: 'zzz', name: 'Attack Component', tier: 1, family: 'attack component' }],
+      ['zzz:101020', { id: 'zzz:101020', game: 'zzz', name: 'Reinforced Attack Component', tier: 2, family: 'reinforced attack component' }],
+      ['zzz:101030', { id: 'zzz:101030', game: 'zzz', name: 'Specialized Attack Component', tier: 3, family: 'attack component' }],
+    ]);
+    const row = (materialId: string, missing: number) => ({
+      materialId, required: 1, owned: 1 - missing, missing, characters: [],
+    });
+    const wuwaIds = ['wuwa:43021022', 'wuwa:41100081', 'wuwa:43021024', 'wuwa:41100083',
+      'wuwa:43021021', 'wuwa:41100084', 'wuwa:43021023', 'wuwa:41100082'];
+    fixture.componentRef.setInput('groups', [
+      { game: GAMES.find((game) => game.id === 'zzz')!, sections: [{
+        id: 'weapon-progression', label: 'Weapon Progression', rows: [
+          row('zzz:101010', 1), row('zzz:101020', 1), row('zzz:101030', 1),
+        ],
+      }] },
+      { game: GAMES.find((game) => game.id === 'wuwa')!, sections: [{
+        id: 'weapon-progression', label: 'Weapon Progression', rows: wuwaIds.map((id) => row(id, id.endsWith('84') ? 0 : 1)),
+      }] },
+      { game: GAMES.find((game) => game.id === 'endfield')!, sections: [{
+        id: 'weapon-progression', label: 'Weapon Progression', rows: [
+          row('endfield:item_weapon_break_low', 1), row('endfield:other', 1), row('endfield:item_weapon_break_high', 1),
+        ],
+      }] },
+    ]);
+    fixture.componentRef.setInput('materials', materials);
+    fixture.componentRef.setInput('inventory', {});
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.componentInstance.showCompleted.set(true);
+    fixture.detectChanges();
+    const ids = () => fixture.componentInstance.displayGroups().map((group) =>
+      group.sections[0].rows.map((item) => item.materialId));
+    expect(ids()).toEqual([
+      ['zzz:101030', 'zzz:101020', 'zzz:101010'],
+      ['wuwa:41100084', 'wuwa:41100083', 'wuwa:41100082', 'wuwa:41100081',
+        'wuwa:43021024', 'wuwa:43021023', 'wuwa:43021022', 'wuwa:43021021'],
+      ['endfield:other', 'endfield:item_weapon_break_high', 'endfield:item_weapon_break_low'],
+    ]);
+    fixture.componentInstance.showCompleted.set(false);
+    fixture.detectChanges();
+    expect(ids()[1]).toEqual([
+      'wuwa:41100083', 'wuwa:41100082', 'wuwa:41100081',
+      'wuwa:43021024', 'wuwa:43021023', 'wuwa:43021022', 'wuwa:43021021',
+    ]);
     fixture.destroy();
   });
 });
