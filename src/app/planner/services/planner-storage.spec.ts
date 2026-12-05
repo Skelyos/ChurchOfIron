@@ -2,6 +2,7 @@ import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { PlannerEvent } from '../models/planner.model';
 import { EMPTY_STATE, isPlannerEvent, PlannerStorage } from './planner-storage';
 import { PlannerStore } from './planner-store';
+import { displayManualEvent, eventStateKey } from './event-recurrence';
 
 const event: PlannerEvent = {
   id: 'event-1',
@@ -80,6 +81,50 @@ describe('planner persistence and events', () => {
     expect(storage.parse(JSON.stringify(state))).toEqual(state);
     expect(isPlannerEvent({ ...event, endsAt: event.startsAt })).toBeFalse();
     expect(() => storage.parse(JSON.stringify({ ...state, events: [{ ...event, startsAt: 'invalid' }] }))).toThrow();
+  });
+
+  it('round-trips recurring server-clock events and rejects invalid recurrence rules', () => {
+    const recurring: PlannerEvent = { ...event, timeBasis: 'server',
+      recurrence: { frequency: 'monthly', end: { type: 'date', date: '2026-12-19' } } };
+    const state = { ...structuredClone(EMPTY_STATE), events: [recurring] };
+    expect(storage.parse(JSON.stringify(state))).toEqual(state);
+    for (const recurrence of [
+      { frequency: 'hourly', end: { type: 'never' } },
+      { frequency: 'daily', end: { type: 'count', count: 0 } },
+      { frequency: 'daily', end: { type: 'count', count: 1.5 } },
+      { frequency: 'daily', end: { type: 'date', date: '2026-02-30' } },
+      { frequency: 'daily', end: { type: 'date', date: '2026-01-01' } },
+    ]) {
+      expect(isPlannerEvent({ ...recurring, recurrence })).toBeFalse();
+    }
+    expect(isPlannerEvent({ ...recurring, timeBasis: undefined })).toBeFalse();
+  });
+
+  it('clears only a series occurrence state when its schedule changes or is deleted', () => {
+    const recurring: PlannerEvent = { ...event, timeBasis: 'server',
+      recurrence: { frequency: 'daily', end: { type: 'never' } } };
+    const key = eventStateKey(displayManualEvent(recurring, 8, Date.parse(recurring.startsAt)));
+    const saved = { ...structuredClone(EMPTY_STATE), events: [recurring],
+      eventCompleted: { [key]: '2026-11-19T10:00:00Z', other: '2026-11-19T10:00:00Z' },
+      eventOccurrenceCompleted: { [key]: '2026-11-19T10:00:00Z' },
+      eventOccurrenceHidden: { [key]: '2026-11-19T11:00:00Z' } };
+    expect(storage.parse(JSON.stringify(saved))).toEqual(saved);
+    expect(() => storage.parse(JSON.stringify({ ...saved, eventOccurrenceHidden: { [key]: 'invalid' } }))).toThrow();
+    TestBed.configureTestingModule({
+      providers: [{ provide: PlannerStorage, useValue: { load: () => saved, save: () => {} } }],
+    });
+    const store = TestBed.inject(PlannerStore);
+    store.saveEvent({ ...recurring, name: 'Renamed' });
+    expect(store.eventOccurrenceCompleted()[key]).toBeDefined();
+    store.saveEvent({ ...recurring, endsAt: '2026-11-20T11:00:00Z' });
+    expect(store.eventOccurrenceCompleted()[key]).toBeUndefined();
+    expect(store.eventOccurrenceHidden()[key]).toBeUndefined();
+    expect(store.eventCompleted()[key]).toBeDefined();
+    expect(store.eventCompleted()['other']).toBeDefined();
+    store.completeOccurrence(key);
+    store.removeEvent(recurring.id);
+    expect(store.eventOccurrenceCompleted()[key]).toBeUndefined();
+    expect(store.eventCompleted()['other']).toBeDefined();
   });
 
   it('round-trips event overrides, snoozes and completions and rejects malformed ones', () => {

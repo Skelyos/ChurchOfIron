@@ -59,4 +59,31 @@ describe('event snooze', () => {
     fixture.detectChanges();
     expect(root.querySelector('.snooze-label')).toBeNull();
   });
+
+  it('keeps the optional delete action at the end of the group, including when snoozing', () => {
+    const fixture = TestBed.createComponent(EventSnoozeComponent);
+    fixture.componentRef.setInput('now', new Date('2026-12-10T00:00:00Z'));
+    fixture.componentRef.setInput('endsAt', '2026-12-13T12:00:00Z');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[aria-label="Delete event"]')).toBeNull();
+
+    fixture.componentRef.setInput('canDelete', true);
+    fixture.detectChanges();
+    let removed = 0;
+    fixture.componentInstance.remove.subscribe(() => removed++);
+    const lastButton = () => Array.from(root.querySelectorAll<HTMLButtonElement>('button')).pop()!;
+    expect(lastButton().getAttribute('aria-label')).toBe('Delete event');
+    expect(lastButton().querySelector('mat-icon')?.textContent?.trim()).toBe('delete');
+    root.querySelector<HTMLButtonElement>('[aria-label="Snooze event"]')!.click();
+    fixture.detectChanges();
+    expect(lastButton().getAttribute('aria-label')).toBe('Delete event');
+    lastButton().click();
+    expect(removed).toBe(1);
+
+    fixture.componentRef.setInput('active', false);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('button').length).toBe(1);
+    expect(lastButton().getAttribute('aria-label')).toBe('Delete event');
+  });
 });

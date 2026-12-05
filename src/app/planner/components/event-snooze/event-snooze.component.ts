@@ -33,9 +33,12 @@ export class EventSnoozeComponent {
   readonly now = input.required<Date>();
   /** UTC offset of the game server whose day end the snooze targets. */
   readonly offsetHours = input(8);
+  readonly active = input(true);
+  readonly canDelete = input(false);
   readonly snooze = output<string>();
   readonly complete = output<void>();
   readonly edit = output<void>();
+  readonly remove = output<void>();
   readonly expanded = signal(false);
   private readonly requestedDays = signal(1);
 

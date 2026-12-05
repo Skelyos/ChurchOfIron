@@ -1,5 +1,5 @@
 <h2 mat-dialog-title class="dialog-title">
-  <span>Manage events</span>
+  <span>{{ title }}</span>
   <mat-checkbox [checked]="keepEventOpen()" (change)="keepEventOpen.set($event.checked)">Keep open</mat-checkbox>
 </h2>
 <mat-dialog-content>
@@ -8,8 +8,12 @@
   } @else {
     <p>Manual events are saved in this browser.</p>
   }
-  <p class="muted">Enter event times in your browser's local time zone.</p>
-  <p class="muted">During clock changes, skipped times are invalid; repeated times use the earlier occurrence.</p>
+  <p class="muted">Enter times in {{ data.server(eventGame()).label }} server time.
+    <button mat-icon-button type="button" aria-label="About server time"
+      [matTooltip]="'Times use the selected game server clock: ' + data.server(eventGame()).label + '. Custom events follow the selected server.'">
+      <mat-icon>info</mat-icon>
+    </button>
+  </p>
   <mat-form-field appearance="outline" class="full-width">
     <mat-label>Game</mat-label>
     <mat-select [value]="eventGame()" [disabled]="!!data.original" (selectionChange)="selectEventGame($event.value)">
@@ -23,14 +27,75 @@
       <mat-label>Name</mat-label>
       <input matInput name="eventName" [(ngModel)]="eventDraft.name" required />
     </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>Start (local time)</mat-label>
-      <input matInput type="datetime-local" step="0.001" name="eventStart" [(ngModel)]="eventDraft.startsAt" required />
-    </mat-form-field>
-    <mat-form-field appearance="outline">
-      <mat-label>End (local time)</mat-label>
-      <input matInput type="datetime-local" step="0.001" name="eventEnd" [(ngModel)]="eventDraft.endsAt" required />
-    </mat-form-field>
+    <div class="date-time-row">
+      <mat-form-field appearance="outline">
+        <mat-label>Start date</mat-label>
+        <input matInput [matDatepicker]="startDate" name="eventStartDate" [ngModel]="dateValue(eventDraft.startsAt)"
+          (ngModelChange)="setDate('startsAt', $event)" required />
+        <mat-datepicker-toggle matIconSuffix [for]="startDate" />
+        <mat-datepicker #startDate />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Start time</mat-label>
+        <input matInput [matTimepicker]="startTime" name="eventStartTime" [ngModel]="timeValue(eventDraft.startsAt)"
+          (ngModelChange)="setTime('startsAt', $event)" required />
+        <mat-timepicker-toggle matIconSuffix [for]="startTime" />
+        <mat-timepicker #startTime />
+      </mat-form-field>
+    </div>
+    <div class="date-time-row">
+      <mat-form-field appearance="outline">
+        <mat-label>End date</mat-label>
+        <input matInput [matDatepicker]="endDate" name="eventEndDate" [ngModel]="dateValue(eventDraft.endsAt)"
+          (ngModelChange)="setDate('endsAt', $event)" required />
+        <mat-datepicker-toggle matIconSuffix [for]="endDate" />
+        <mat-datepicker #endDate />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>End time</mat-label>
+        <input matInput [matTimepicker]="endTime" name="eventEndTime" [ngModel]="timeValue(eventDraft.endsAt)"
+          (ngModelChange)="setTime('endsAt', $event)" required />
+        <mat-timepicker-toggle matIconSuffix [for]="endTime" />
+        <mat-timepicker #endTime />
+      </mat-form-field>
+    </div>
+    <button mat-button type="button" class="reset-button" (click)="setEndToReset()">Set end to daily reset</button>
+    @if (!data.original) {
+      <mat-form-field appearance="outline">
+        <mat-label>Repeat</mat-label>
+        <mat-select name="frequency" [(ngModel)]="eventDraft.frequency">
+          <mat-option value="none">Does not repeat</mat-option>
+          <mat-option value="daily">Daily</mat-option>
+          <mat-option value="weekly">Weekly</mat-option>
+          <mat-option value="monthly">Monthly</mat-option>
+          <mat-option value="yearly">Yearly</mat-option>
+        </mat-select>
+      </mat-form-field>
+      @if (eventDraft.frequency && eventDraft.frequency !== 'none') {
+        <mat-form-field appearance="outline">
+          <mat-label>Repeat ends</mat-label>
+          <mat-select name="repeatEnd" [(ngModel)]="eventDraft.repeatEnd">
+            <mat-option value="never">Never</mat-option>
+            <mat-option value="date">On a date</mat-option>
+            <mat-option value="count">After occurrences</mat-option>
+          </mat-select>
+        </mat-form-field>
+        @if (eventDraft.repeatEnd === 'date') {
+          <mat-form-field appearance="outline">
+            <mat-label>Last start date (server time)</mat-label>
+            <input matInput [matDatepicker]="repeatDate" name="repeatUntil" [ngModel]="dateValue(eventDraft.repeatUntil ?? '')"
+              (ngModelChange)="setRepeatDate($event)" required />
+            <mat-datepicker-toggle matIconSuffix [for]="repeatDate" />
+            <mat-datepicker #repeatDate />
+          </mat-form-field>
+        } @else if (eventDraft.repeatEnd === 'count') {
+          <mat-form-field appearance="outline">
+            <mat-label>Number of occurrences</mat-label>
+            <input matInput type="number" min="1" step="1" name="repeatCount" [(ngModel)]="eventDraft.repeatCount" required />
+          </mat-form-field>
+        }
+      }
+    }
     <mat-form-field appearance="outline" class="description-field">
       <mat-label>Description</mat-label>
       <textarea matInput name="eventDescription" rows="3" [(ngModel)]="eventDraft.description"></textarea>

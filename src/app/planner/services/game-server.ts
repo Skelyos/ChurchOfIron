@@ -5,18 +5,20 @@ export interface GameServer {
   label: string;
   /** Fixed UTC offset of the server clock, in hours (the servers do not observe daylight saving). */
   offsetHours: number;
+  /** Daily reset hour in the server's fixed-offset clock. */
+  resetHour: number;
 }
 
-const ASIA: GameServer = { id: 'asia', label: 'Asia (UTC+8)', offsetHours: 8 };
-const AMERICA: GameServer = { id: 'america', label: 'America (UTC-5)', offsetHours: -5 };
-const EUROPE: GameServer = { id: 'europe', label: 'Europe (UTC+1)', offsetHours: 1 };
+const ASIA: GameServer = { id: 'asia', label: 'Asia (UTC+8)', offsetHours: 8, resetHour: 4 };
+const AMERICA: GameServer = { id: 'america', label: 'America (UTC-5)', offsetHours: -5, resetHour: 4 };
+const EUROPE: GameServer = { id: 'europe', label: 'Europe (UTC+1)', offsetHours: 1, resetHour: 4 };
 
 /** Servers per game. The first entry is the default and matches the offset the event feeds are published in. */
 export const GAME_SERVERS: Record<GameId, GameServer[]> = {
-  zzz: [ASIA, { id: 'tw-hk-mo', label: 'TW / HK / MO (UTC+8)', offsetHours: 8 }, AMERICA, EUROPE],
-  wuwa: [ASIA, { id: 'sea', label: 'SEA (UTC+8)', offsetHours: 8 },
-    { id: 'hmt', label: 'HMT (UTC+8)', offsetHours: 8 }, AMERICA, EUROPE],
-  endfield: [ASIA, { id: 'americas-europe', label: 'Americas / Europe (UTC-5)', offsetHours: -5 }],
+  zzz: [ASIA, { id: 'tw-hk-mo', label: 'TW / HK / MO (UTC+8)', offsetHours: 8, resetHour: 4 }, AMERICA, EUROPE],
+  wuwa: [ASIA, { id: 'sea', label: 'SEA (UTC+8)', offsetHours: 8, resetHour: 4 },
+    { id: 'hmt', label: 'HMT (UTC+8)', offsetHours: 8, resetHour: 4 }, AMERICA, EUROPE],
+  endfield: [ASIA, { id: 'americas-europe', label: 'Americas / Europe (UTC-5)', offsetHours: -5, resetHour: 4 }],
 };
 
 /** The feeds publish wall-clock times of the Asia server. */

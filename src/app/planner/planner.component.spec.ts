@@ -22,7 +22,8 @@ import { WeaponDefinition, WeaponEntry } from './data/weapon-progression';
 import { EventFeed } from './services/event-feed';
 import { AppUpdate } from './services/app-update';
 import { PlannerCache } from './services/planner-cache';
-import { localEventInput } from './services/event-time';
+import { serverEventInput } from './services/event-time';
+import { eventStateKey, serverEventDate } from './services/event-recurrence';
 
 describe('planner dialogs', () => {
   const entry: CatalogEntry = { id: 'zzz:1', name: 'Test character', game: 'zzz', attributes: [], beta: true };
@@ -398,7 +399,7 @@ describe('planner dialogs', () => {
     expect(cards[0].textContent).toContain('StarRailAssistant');
     expect(cards[0].querySelector('app-event-snooze')).not.toBeNull();
     expect(cards[1].textContent).toContain('Manual ended');
-    expect(cards[1].querySelector('app-event-snooze')).toBeNull();
+    expect(cards[1].querySelector('app-event-snooze [aria-label="Delete event"]')).not.toBeNull();
     expect(cards[1].querySelectorAll('button').length).toBe(3);
     expect(component.store.exportJson()).not.toContain('Automatic');
     expect(root.querySelector('#events-tab')?.getAttribute('aria-label')).toContain('Manage settings');
@@ -497,6 +498,96 @@ describe('planner dialogs', () => {
     expect(component.store.eventCompleted()).toEqual({});
     fixture.destroy();
   });
+
+  it('confirms deletion of custom events in every event state', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    component.showHiddenEvents.set(true);
+    for (const id of ['active', 'hidden', 'completed', 'ended']) {
+      component.store.saveEvent({
+        id, game: 'zzz', name: id, description: '', source: 'manual',
+        startsAt: id === 'active' ? '2026-12-09T23:00:00Z' : '2026-12-09T00:00:00Z',
+        endsAt: id === 'ended' ? '2026-12-09T12:00:00Z' :
+          id === 'active' ? '2026-12-10T12:00:00Z' : '2026-12-20T00:00:00Z',
+        ...(id === 'active' ? {
+          timeBasis: 'server' as const, recurrence: { frequency: 'daily' as const, end: { type: 'never' as const } },
+        } : {}),
+      });
+    }
+    component.store.hideEvent('hidden', '2026-12-12T00:00:00Z');
+    component.store.completeEvent('completed');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    for (const [id, otherActions] of [
+      ['active', ['Complete event', 'Edit event', 'Snooze event']],
+      ['hidden', ['Unhide', 'Complete', 'Edit']],
+      ['completed', ['Restore', 'Edit']],
+      ['ended', ['Complete', 'Edit']],
+    ] as const) {
+      const card = Array.from(root.querySelectorAll<HTMLElement>('.event-card'))
+        .find((item) => item.querySelector('h4')?.textContent?.trim() === id)!;
+      const buttons = Array.from(card.querySelectorAll<HTMLButtonElement>('.event-actions button'));
+      expect(buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()))
+        .toEqual([...otherActions, 'Delete event']);
+      expect(buttons[buttons.length - 1].closest('app-event-snooze')).not.toBeNull();
+      buttons[buttons.length - 1].click();
+      tick(500);
+      fixture.detectChanges();
+      expect(component.store.events().some((event) => event.id === id)).toBeTrue();
+      expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Confirm event deletion');
+      expect(overlay.textContent).toContain(`Delete "${id}"?`);
+      if (id === 'active') {
+        expect(overlay.textContent).toContain('entire repeating series');
+        clickText(overlay, 'Cancel');
+        tick(500);
+        fixture.detectChanges();
+        expect(component.store.events().some((event) => event.id === id)).toBeTrue();
+        buttons[buttons.length - 1].click();
+        tick(500);
+        fixture.detectChanges();
+      } else {
+        expect(overlay.textContent).not.toContain('entire repeating series');
+      }
+      clickText(overlay, 'Delete');
+      tick(500);
+      fixture.detectChanges();
+      expect(component.store.events().some((event) => event.id === id)).toBeFalse();
+    }
+    expect(component.store.events()).toEqual([]);
+    fixture.destroy();
+  }));
+
+  it('resets an edited automatic event only from its edit dialog', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    component.eventFeed.state.update((state) => ({
+      ...state,
+      zzz: { ...state.zzz, events: [{
+        id: 'feed-reset', game: 'zzz', name: 'Original', description: '',
+        startsAt: '2026-12-09T00:00:00Z', endsAt: '2026-12-20T00:00:00Z',
+        source: 'starrailassistant', category: 'activity',
+      }] },
+    }));
+    component.store.setEventOverride('feed-reset', { name: 'Edited' });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const card = root.querySelector<HTMLElement>('.event-card')!;
+    expect(card.textContent).toContain('Edited');
+    expect(card.textContent).not.toContain('Reset to original');
+    expect(card.querySelector('[aria-label="Delete event"]')).toBeNull();
+    card.querySelector<HTMLButtonElement>('[aria-label="Edit event"]')!.click();
+    tick(500);
+    fixture.detectChanges();
+    expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Edit automatic event');
+    clickText(overlay, 'Reset to original');
+    tick(500);
+    fixture.detectChanges();
+    expect(component.store.eventOverrides()['feed-reset']).toBeUndefined();
+    expect(root.querySelector('.event-card')?.textContent).toContain('Original');
+    fixture.destroy();
+  }));
 
   it('groups events by game and follows the game filter', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -1315,15 +1406,15 @@ describe('planner dialogs', () => {
     fixture.destroy();
   }));
 
-  it('saves local times as UTC and displays filtered events with edit and delete controls', fakeAsync(() => {
+  it('saves server times and displays filtered events with edit and delete controls', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
     component.filter.set('wuwa');
     fixture.detectChanges();
-    clickText(fixture.nativeElement, 'Manage events');
+    clickText(fixture.nativeElement, 'Add custom event');
     tick(500);
     fixture.detectChanges();
-    expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Manage events');
+    expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Add custom event');
     expect(eventsModal().eventGame()).toBe('wuwa');
     expectDialogActions(['Close', 'Add event']);
     checkKeepOpen();
@@ -1340,8 +1431,8 @@ describe('planner dialogs', () => {
     clickText(overlay, 'Add event');
     const event = component.store.events()[0];
     expect(event.name).toBe('Event');
-    expect(event.startsAt).toBe(new Date('2026-07-19T10:00').toISOString());
-    expect(event.endsAt).toBe(new Date('2026-07-20T10:00').toISOString());
+    expect(event.startsAt).toBe('2026-07-19T02:00:00.000Z');
+    expect(event.endsAt).toBe('2026-07-20T02:00:00.000Z');
     fixture.detectChanges();
     expect(overlay.querySelector('.event-card')).toBeNull();
     expect(overlay.textContent).toContain('Event saved.');
@@ -1350,7 +1441,7 @@ describe('planner dialogs', () => {
     fixture.detectChanges();
     const eventCard: HTMLElement = fixture.nativeElement.querySelector('.event-card');
     expect(eventCard.textContent).toContain('Event');
-    expect(eventCard.textContent).toContain(component.eventDate(event.startsAt));
+    expect(eventCard.textContent).toContain(serverEventDate(event.startsAt, 8));
     clickText(eventCard, 'Edit');
     tick(500);
     fixture.detectChanges();
@@ -1374,9 +1465,14 @@ describe('planner dialogs', () => {
     clickText(overlay, 'Close');
     tick(500);
     fixture.detectChanges();
-    clickText(fixture.nativeElement.querySelector('.event-card'), 'Delete');
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.event-card [aria-label="Delete event"]')!.click();
+    tick(500);
+    fixture.detectChanges();
+    clickText(overlay, 'Delete');
+    tick(500);
+    fixture.detectChanges();
     expect(component.store.events()).toEqual([]);
-    clickText(fixture.nativeElement, 'Manage events');
+    clickText(fixture.nativeElement, 'Add custom event');
     tick(500);
     fixture.detectChanges();
     checkKeepOpen();
@@ -1397,7 +1493,7 @@ describe('planner dialogs', () => {
     expect(fixture.nativeElement.querySelector('.event-card')?.textContent).toContain('ZZZ event');
     component.filter.set('wuwa');
     fixture.detectChanges();
-    clickText(fixture.nativeElement, 'Manage events');
+    clickText(fixture.nativeElement, 'Add custom event');
     tick(500);
     fixture.detectChanges();
     expect(eventsModal().eventGame()).toBe('wuwa');
@@ -1412,7 +1508,7 @@ describe('planner dialogs', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
-    clickText(fixture.nativeElement, 'Manage events');
+    clickText(fixture.nativeElement, 'Add custom event');
     tick(500);
     fixture.detectChanges();
     expect(overlay.querySelector<HTMLInputElement>('mat-checkbox input')?.checked).toBeFalse();
@@ -1506,7 +1602,7 @@ describe('planner dialogs', () => {
     fixture.destroy();
   }));
 
-  it('preserves existing event instants and displays them locally when editing', fakeAsync(() => {
+  it('preserves existing event instants and displays them in server time when editing', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
     component.store.saveEvent({
@@ -1518,9 +1614,9 @@ describe('planner dialogs', () => {
     clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
     tick(500);
     fixture.detectChanges();
-    expect(eventsModal().eventDraft.startsAt).toBe(localEventInput('2026-07-19T10:15:01.250Z'));
-    expect(eventsModal().eventDraft.endsAt).toBe(localEventInput('2026-07-19T11:15:01.250Z'));
-    expect(overlay.textContent).toContain('local time');
+    expect(eventsModal().eventDraft.startsAt).toBe(serverEventInput('2026-07-19T10:15:01.250Z', 8));
+    expect(eventsModal().eventDraft.endsAt).toBe(serverEventInput('2026-07-19T11:15:01.250Z', 8));
+    expect(overlay.textContent).toContain('server time');
     eventsModal().saveEvent();
     expect(component.store.events()[0].startsAt).toBe('2026-07-19T10:15:01.250Z');
     expect(component.store.events()[0].endsAt).toBe('2026-07-19T11:15:01.250Z');
@@ -1528,6 +1624,360 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.destroy();
   }));
+
+  it('creates a recurring custom event using the Material controls and daily reset shortcut', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-01T00:00:00Z'));
+    fixture.detectChanges();
+    clickText(fixture.nativeElement, 'Add custom event');
+    tick(500);
+    fixture.detectChanges();
+    const modal = eventsModal();
+    const nameField = overlay.querySelector<HTMLElement>('[name="eventName"]')!.closest('mat-form-field')!;
+    const startField = overlay.querySelector<HTMLElement>('[name="eventStartDate"]')!.closest('mat-form-field')!;
+    const endField = overlay.querySelector<HTMLElement>('[name="eventEndDate"]')!.closest('mat-form-field')!;
+    expect(nameField.getBoundingClientRect().bottom).toBeLessThanOrEqual(startField.getBoundingClientRect().top);
+    expect(startField.getBoundingClientRect().bottom).toBeLessThanOrEqual(endField.getBoundingClientRect().top);
+    expect(overlay.querySelector('[aria-label="About server time"]')).not.toBeNull();
+    clickText(overlay, 'Set end to daily reset');
+    expect(modal.eventError()).toContain('valid start');
+    const startDate = overlay.querySelector<HTMLInputElement>('[name="eventStartDate"]')!;
+    const startTime = overlay.querySelector<HTMLInputElement>('[name="eventStartTime"]')!;
+    startDate.value = '12/5/2026';
+    startDate.dispatchEvent(new Event('input'));
+    startDate.dispatchEvent(new Event('change'));
+    startTime.value = '3:00 AM';
+    startTime.dispatchEvent(new Event('input'));
+    startTime.dispatchEvent(new Event('change'));
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(modal.eventDraft.startsAt).toContain('2026-12-05T03:00');
+    clickText(overlay, 'Set end to daily reset');
+    expect(modal.eventDraft.endsAt).toBe('2026-12-05T04:00:00.000');
+    const name = overlay.querySelector<HTMLInputElement>('[name="eventName"]')!;
+    name.value = 'Daily event';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const choose = (selector: string, label: string) => {
+      overlay.querySelector<HTMLElement>(selector)!.click();
+      flushMicrotasks();
+      tick(500);
+      const option = Array.from(overlay.querySelectorAll<HTMLElement>('mat-option'))
+        .find((item) => item.textContent?.trim() === label);
+      if (!option) throw new Error(`Repeat option not found: ${label}`);
+      option.click();
+      flushMicrotasks();
+      tick(500);
+      fixture.detectChanges();
+    };
+    choose('[name="frequency"]', 'Daily');
+    choose('[name="repeatEnd"]', 'After occurrences');
+    const count = overlay.querySelector<HTMLInputElement>('[name="repeatCount"]')!;
+    count.value = '2';
+    count.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    clickText(overlay, 'Add event');
+    tick(500);
+    fixture.detectChanges();
+    const saved = component.store.events()[0];
+    expect(saved.timeBasis).toBe('server');
+    expect(saved.startsAt).toBe('2026-12-04T19:00:00.000Z');
+    expect(saved.endsAt).toBe('2026-12-04T20:00:00.000Z');
+    expect(saved.recurrence).toEqual({ frequency: 'daily', end: { type: 'count', count: 2 } });
+    component.now.set(new Date('2026-12-05T19:30:00Z'));
+    expect(component.filteredEvents()[0].startsAt).toBe('2026-12-05T19:00:00.000Z');
+    component.openEventsDialog(component.filteredEvents()[0]);
+    tick(500);
+    fixture.detectChanges();
+    expect(eventsModal().eventDraft.startsAt).toBe('2026-12-05T03:00:00.000');
+    eventsModal().eventDraft.endsAt = '2026-12-05T08:00:00.000';
+    clickText(overlay, 'Set end to daily reset');
+    expect(eventsModal().eventDraft.endsAt).toBe('2026-12-05T04:00:00.000');
+    eventsModal().eventDraft.name = 'Renamed series';
+    eventsModal().saveEvent();
+    expect(component.store.events()[0].startsAt).toBe(saved.startsAt);
+    expect(component.store.events()[0].name).toBe('Renamed series');
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    fixture.destroy();
+  }));
+
+  it('opens the date calendars and applies selected dates', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    fixture.detectChanges();
+    clickText(fixture.nativeElement, 'Add custom event');
+    tick(500);
+    fixture.detectChanges();
+    const modal = eventsModal();
+    modal.eventDraft.frequency = 'weekly';
+    modal.eventDraft.repeatEnd = 'date';
+    fixture.detectChanges();
+    for (const name of ['eventStartDate', 'eventEndDate', 'repeatUntil']) {
+      const field = overlay.querySelector<HTMLInputElement>(`[name="${name}"]`)!.closest('mat-form-field')!;
+      field.querySelector<HTMLButtonElement>('mat-datepicker-toggle button')!.click();
+      tick(500);
+      fixture.detectChanges();
+      expect(overlay.querySelector('mat-calendar')).not.toBeNull();
+      const day = Array.from(overlay.querySelectorAll<HTMLButtonElement>('mat-calendar button.mat-calendar-body-cell'))
+        .find((button) => button.textContent?.trim() === '15');
+      expect(day).toBeDefined();
+      day!.click();
+      tick(500);
+      fixture.detectChanges();
+      const selected = name === 'eventStartDate' ? modal.eventDraft.startsAt :
+        name === 'eventEndDate' ? modal.eventDraft.endsAt : modal.eventDraft.repeatUntil;
+      expect(selected).toMatch(/-15(?:T)?$/);
+    }
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    fixture.destroy();
+  }));
+
+  it('sets the end to the next server reset when editing manual and automatic events', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.store.setServer('zzz', 'europe');
+    const dates = { startsAt: '2026-12-01T14:00:00.000Z', endsAt: '2026-12-01T22:00:00.000Z' };
+    component.store.saveEvent({
+      id: 'manual-reset', game: 'zzz', name: 'Manual', description: '', source: 'manual', timeBasis: 'server', ...dates,
+    });
+    component.eventFeed.state.update((state) => ({ ...state, zzz: { ...state.zzz, events: [
+      { id: 'feed-reset', game: 'zzz', name: 'Feed', description: '', source: 'starrailassistant', category: 'activity', ...dates },
+    ] } }));
+    fixture.detectChanges();
+    component.openEventsDialog(component.filteredEvents().find((event) => event.id === 'manual-reset'));
+    tick(500);
+    fixture.detectChanges();
+    const modal = eventsModal();
+    expect(modal.eventDraft.startsAt).toBe('2026-12-01T22:00:00.000');
+    const originalEnd = modal.eventDraft.endsAt;
+    modal.eventDraft.startsAt = '';
+    clickText(overlay, 'Set end to daily reset');
+    expect(modal.eventError()).toContain('valid start');
+    expect(modal.eventDraft.endsAt).toBe(originalEnd);
+    modal.eventDraft.startsAt = '2026-12-01T22:00:00.000';
+    clickText(overlay, 'Set end to daily reset');
+    expect(modal.eventDraft.endsAt).toBe('2026-12-02T04:00:00.000');
+    modal.saveEvent();
+    tick(500);
+    expect(component.store.events()[0].endsAt).toBe('2026-12-01T20:00:00.000Z');
+    expect(component.filteredEvents().find((event) => event.id === 'manual-reset')?.endsAt)
+      .toBe('2026-12-02T03:00:00.000Z');
+
+    component.openEventsDialog(component.filteredEvents().find((event) => event.id === 'feed-reset'));
+    tick(500);
+    fixture.detectChanges();
+    expect(eventsModal().eventDraft.startsAt).toBe('2026-12-01T22:00:00.000');
+    clickText(overlay, 'Set end to daily reset');
+    expect(eventsModal().eventDraft.endsAt).toBe('2026-12-02T04:00:00.000');
+    eventsModal().saveEvent();
+    tick(500);
+    expect(component.store.eventOverrides()['feed-reset']).toEqual({ endsAt: '2026-12-02T03:00:00.000Z' });
+    fixture.destroy();
+  }));
+
+  it('persists the selected first weekday and applies it to every event calendar', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.activeTab.set('settings');
+    fixture.detectChanges();
+    flushMicrotasks();
+    tick(500);
+    fixture.detectChanges();
+    const selectWeekStart = (root: HTMLElement, label: string) => {
+      root.querySelector<HTMLElement>('#calendar-week-start')!.click();
+      flushMicrotasks();
+      tick(500);
+      const option = Array.from(root.querySelectorAll<HTMLElement>('mat-option'))
+        .find((item) => item.textContent?.trim() === label);
+      if (!option) throw new Error(`Week start option not found: ${label}`);
+      option.click();
+      flushMicrotasks();
+      tick(500);
+    };
+    expect(component.calendarWeekStart()).toBeNull();
+    expect(fixture.nativeElement.querySelector('#calendar-week-start').textContent).toContain('Locale default');
+    const firstCalendarDay = () =>
+      overlay.querySelector<HTMLElement>('mat-calendar th[scope="col"] .cdk-visually-hidden')?.textContent?.trim();
+    const openStartCalendar = () => {
+      overlay.querySelector<HTMLInputElement>('[name="eventStartDate"]')!.closest('mat-form-field')!
+        .querySelector<HTMLButtonElement>('mat-datepicker-toggle button')!.click();
+      tick(500);
+    };
+    component.openEventsDialog();
+    tick(500);
+    openStartCalendar();
+    const defaultDay = firstCalendarDay();
+    expect(defaultDay).toBeTruthy();
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    selectWeekStart(fixture.nativeElement, 'Monday');
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(component.calendarWeekStart()).toBe(1);
+    expect(JSON.parse(localStorage.getItem('planner-view-v1')!).calendarWeekStart).toBe(1);
+    expect(component.store.exportJson()).not.toContain('calendarWeekStart');
+    component.openEventsDialog();
+    tick(500);
+    fixture.detectChanges();
+    const modal = eventsModal();
+    modal.eventDraft.frequency = 'weekly';
+    modal.eventDraft.repeatEnd = 'date';
+    fixture.detectChanges();
+    for (const name of ['eventStartDate', 'eventEndDate', 'repeatUntil']) {
+      const field = overlay.querySelector<HTMLInputElement>(`[name="${name}"]`)!.closest('mat-form-field')!;
+      field.querySelector<HTMLButtonElement>('mat-datepicker-toggle button')!.click();
+      tick(500);
+      fixture.detectChanges();
+      const headers = Array.from(overlay.querySelectorAll<HTMLElement>('mat-calendar th[scope="col"] .cdk-visually-hidden'))
+        .map((header) => header.textContent?.trim());
+      expect(headers).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
+      const day = Array.from(overlay.querySelectorAll<HTMLButtonElement>('mat-calendar button.mat-calendar-body-cell'))
+        .find((button) => button.textContent?.trim() === '15');
+      day!.click();
+      tick(500);
+      fixture.detectChanges();
+    }
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    fixture.destroy();
+    const reopened = TestBed.createComponent(PlannerComponent);
+    reopened.detectChanges();
+    flushMicrotasks();
+    tick(500);
+    reopened.detectChanges();
+    expect(reopened.componentInstance.calendarWeekStart()).toBe(1);
+    expect(reopened.nativeElement.querySelector('#calendar-week-start').textContent).toContain('Monday');
+    selectWeekStart(reopened.nativeElement, 'Sunday');
+    reopened.detectChanges();
+    expect(reopened.componentInstance.calendarWeekStart()).toBe(0);
+    reopened.componentInstance.openEventsDialog();
+    tick(500);
+    openStartCalendar();
+    expect(firstCalendarDay()).toBe('Sunday');
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    selectWeekStart(reopened.nativeElement, 'Locale default');
+    reopened.detectChanges();
+    TestBed.tick();
+    expect(reopened.componentInstance.calendarWeekStart()).toBeNull();
+    expect(JSON.parse(localStorage.getItem('planner-view-v1')!).calendarWeekStart).toBeNull();
+    expect(reopened.nativeElement.querySelector('#calendar-week-start').textContent).toContain('Locale default');
+    reopened.componentInstance.openEventsDialog();
+    tick(500);
+    openStartCalendar();
+    expect(firstCalendarDay()).toBe(defaultDay);
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    reopened.destroy();
+  }));
+
+  it('ignores an invalid saved calendar first day', () => {
+    localStorage.setItem('planner-view-v1', JSON.stringify({ calendarWeekStart: 7 }));
+    const fixture = TestBed.createComponent(PlannerComponent);
+    expect(fixture.componentInstance.calendarWeekStart()).toBeNull();
+    fixture.destroy();
+  });
+
+  it('shows and selects times in 24-hour format', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.store.saveEvent({
+      id: 'time-test', game: 'zzz', name: 'Time test', description: '', source: 'manual', timeBasis: 'server',
+      startsAt: '2026-12-04T16:15:00.000Z', endsAt: '2026-12-05T15:45:00.000Z',
+    });
+    fixture.detectChanges();
+    component.openEventsDialog(component.store.events()[0]);
+    tick(500);
+    fixture.detectChanges();
+    flushMicrotasks();
+    const modal = eventsModal();
+    const start = overlay.querySelector<HTMLInputElement>('[name="eventStartTime"]')!;
+    const end = overlay.querySelector<HTMLInputElement>('[name="eventEndTime"]')!;
+    expect(start.value).toBe('00:15');
+    expect(end.value).toBe('23:45');
+    start.closest('mat-form-field')!.querySelector<HTMLButtonElement>('mat-timepicker-toggle button')!.click();
+    tick(500);
+    fixture.detectChanges();
+    const options = Array.from(overlay.querySelectorAll<HTMLElement>('mat-option'));
+    const labels = options.map((option) => option.textContent?.trim());
+    expect(labels).toContain('00:00');
+    expect(labels).toContain('13:00');
+    expect(labels).toContain('23:30');
+    expect(labels.some((label) => /\b(?:AM|PM)\b/i.test(label ?? ''))).toBeFalse();
+    options.find((option) => option.textContent?.trim() === '13:00')!.click();
+    tick(500);
+    fixture.detectChanges();
+    expect(modal.eventDraft.startsAt).toBe('2026-12-05T13:00:00.000');
+    expect(start.value).toBe('13:00');
+    end.value = '21:45';
+    end.dispatchEvent(new Event('input'));
+    end.dispatchEvent(new Event('change'));
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(modal.eventDraft.endsAt).toBe('2026-12-05T21:45:00.000');
+    TestBed.inject(MatDialog).closeAll();
+    tick(500);
+    fixture.destroy();
+  }));
+
+  it('shifts custom and feed events with the selected server while preserving legacy instants', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-01T00:00:00Z'));
+    const base = { game: 'zzz' as const, description: '', startsAt: '2026-12-02T12:00:00.000Z',
+      endsAt: '2026-12-02T13:00:00.000Z' };
+    component.store.saveEvent({ ...base, id: 'custom', name: 'Custom', source: 'manual', timeBasis: 'server' });
+    component.store.saveEvent({ ...base, id: 'legacy', name: 'Legacy', source: 'manual' });
+    component.eventFeed.state.update((state) => ({ ...state, zzz: { ...state.zzz, events: [
+      { ...base, id: 'feed', name: 'Feed', source: 'starrailassistant', category: 'activity' },
+    ] } }));
+    fixture.detectChanges();
+    component.store.setServer('zzz', 'europe');
+    fixture.detectChanges();
+    const events = component.filteredEvents();
+    expect(events.find((item) => item.id === 'custom')?.startsAt).toBe('2026-12-02T19:00:00.000Z');
+    expect(events.find((item) => item.id === 'feed')?.startsAt).toBe('2026-12-02T19:00:00.000Z');
+    expect(events.find((item) => item.id === 'legacy')?.startsAt).toBe(base.startsAt);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.event-countdown')?.textContent)
+      .toContain('Europe (UTC+1)');
+    fixture.destroy();
+  });
+
+  it('completes only the displayed occurrence and advances after it ends', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-01T01:00:00Z'));
+    component.store.saveEvent({
+      id: 'series', game: 'zzz', name: 'Daily', description: '', source: 'manual', timeBasis: 'server',
+      startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-01T02:00:00Z',
+      recurrence: { frequency: 'daily', end: { type: 'count', count: 2 } },
+    });
+    component.showHiddenEvents.set(false);
+    fixture.detectChanges();
+    const occurrence = component.filteredEvents()[0];
+    const key = eventStateKey(occurrence);
+    component.snoozeEvent(occurrence, '2026-12-01T01:30:00Z');
+    expect(component.visibleEvents()).toEqual([]);
+    component.showHiddenEvents.set(true);
+    expect(component.visibleEvents().length).toBe(1);
+    component.unhideEvent(occurrence);
+    component.showHiddenEvents.set(false);
+    expect(component.visibleEvents().length).toBe(1);
+    component.store.completeOccurrence(key);
+    fixture.detectChanges();
+    expect(component.visibleEvents()).toEqual([]);
+    component.uncompleteEvent(occurrence);
+    expect(component.visibleEvents().length).toBe(1);
+    component.store.completeOccurrence(key);
+    component.now.set(new Date('2026-12-01T02:00:00Z'));
+    fixture.detectChanges();
+    expect(component.visibleEvents().length).toBe(1);
+    expect(eventStateKey(component.visibleEvents()[0])).not.toBe(key);
+    expect(component.visibleEvents()[0].startsAt).toBe('2026-12-02T00:00:00.000Z');
+    fixture.destroy();
+  });
 
   it('limits game controls and goal groups to the chosen game', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -1537,7 +1987,7 @@ describe('planner dialogs', () => {
     expect(component.goalsByGame().map((group) => group.game.id)).toEqual(['wuwa']);
     const buttons = Array.from(fixture.nativeElement.querySelectorAll('.planner-actions button'))
       .map((button) => (button as HTMLButtonElement).textContent?.trim());
-    expect(buttons).toEqual(['Add character', 'Add weapon', 'Manage events']);
+    expect(buttons).toEqual(['Add character', 'Add weapon', 'Add custom event']);
     fixture.destroy();
   });
 

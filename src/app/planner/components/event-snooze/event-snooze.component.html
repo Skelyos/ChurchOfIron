@@ -1,5 +1,5 @@
 <div class="snooze" role="group" aria-label="Event actions">
-  @if (!expanded()) {
+  @if (active() && !expanded()) {
     <button mat-icon-button type="button" aria-label="Complete event" title="Complete" (click)="complete.emit()">
       <mat-icon>done</mat-icon>
     </button>
@@ -9,7 +9,7 @@
     <button mat-icon-button type="button" aria-label="Snooze event" title="Snooze" (click)="expanded.set(true)">
       <mat-icon>schedule</mat-icon>
     </button>
-  } @else {
+  } @else if (active()) {
     <button mat-icon-button type="button" class="snooze-button" aria-label="Confirm snooze" title="Snooze" (click)="confirm()">
       <mat-icon>schedule</mat-icon>
     </button>
@@ -28,6 +28,11 @@
   </button>
     <button mat-icon-button type="button" aria-label="Cancel snooze" (click)="expanded.set(false)">
       <mat-icon>close</mat-icon>
+    </button>
+  }
+  @if (canDelete()) {
+    <button mat-icon-button type="button" class="delete-button" aria-label="Delete event" title="Delete" (click)="remove.emit()">
+      <mat-icon>delete</mat-icon>
     </button>
   }
 </div>

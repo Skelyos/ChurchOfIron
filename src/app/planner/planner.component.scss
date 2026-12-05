@@ -122,6 +122,11 @@
   background: color-mix(in srgb, var(--mat-sys-primary, #bd9bff) 20%, transparent);
 }
 
+.calendar-week-setting {
+  display: block;
+  width: min(100%, 300px);
+}
+
 @media (max-width: 560px) {
   .page-header {
     align-items: stretch;

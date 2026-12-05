@@ -1,6 +1,6 @@
 .event-form {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 4px 12px;
   max-width: 760px;
@@ -11,15 +11,19 @@
 }
 
 .description-field {
-  grid-column: 1 / -1;
+  grid-column: auto;
+}
+
+.date-time-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.reset-button {
+  justify-self: start;
 }
 
 @media (max-width: 560px) {
-  .event-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .description-field {
-    grid-column: auto;
-  }
+  .date-time-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }

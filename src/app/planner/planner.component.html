@@ -32,7 +32,7 @@
   <div class="planner-actions">
     <button mat-flat-button type="button" (click)="openCharacterDialog()">Add character</button>
     <button mat-stroked-button type="button" (click)="openWeaponDialog()">Add weapon</button>
-    <button mat-stroked-button type="button" (click)="openEventsDialog()">Manage events</button>
+    <button mat-stroked-button type="button" (click)="openEventsDialog()">Add custom event</button>
   </div>
   @if (catalogError()) {
     <p class="error-message" role="alert">{{ catalogError() }}</p>
@@ -101,7 +101,7 @@
     </app-planner-panel>
   </div>
   <div role="tabpanel" id="events-panel" aria-labelledby="events-tab" [hidden]="activeTab() !== 'events'">
-    <app-planner-panel class="events-card" heading="Events" subtitle="Times shown in your local time zone.">
+    <app-planner-panel class="events-card" heading="Events" subtitle="Times shown in the selected game server time.">
       <button panel-actions mat-icon-button type="button" aria-label="Show hidden events"
         [attr.aria-pressed]="showHiddenEvents()"
         [attr.title]="showHiddenEvents() ? 'Hide ended, snoozed and completed events' : 'Show ended, snoozed and completed events'"
@@ -116,10 +116,9 @@
       <app-planner-event-summary [summary]="eventSummary()" />
       <p class="muted">Automatic event times follow each game's selected server (Manage settings; Asia by default).</p>
       <app-planner-events [groups]="eventsByGame()" [gameTitles]="gameTitles()" [now]="now()"
-        (edit)="openEventsDialog($event)" (remove)="store.removeEvent($event)"
-        (snooze)="store.hideEvent($event.id, $event.until)" (unhide)="store.unhideEvent($event)"
-        (complete)="completeEvent($event)" (uncomplete)="store.uncompleteEvent($event)"
-        (resetOverride)="store.resetEventOverride($event)" />
+        (edit)="openEventsDialog($event)" (remove)="deleteEvent($event)"
+        (snooze)="snoozeEvent($event.event, $event.until)" (unhide)="unhideEvent($event)"
+        (complete)="completeEvent($event)" (uncomplete)="uncompleteEvent($event)" />
     </app-planner-panel>
   </div>
   <div role="tabpanel" id="goals-panel" aria-labelledby="goals-tab" [hidden]="activeTab() !== 'goals'">
@@ -139,6 +138,16 @@
     <app-planner-panel heading="Manage settings" subtitle="Choose the data used by the planner.">
       <section aria-labelledby="settings-planner">
         <h3 id="settings-planner">Planner</h3>
+        <mat-form-field appearance="outline" class="calendar-week-setting">
+          <mat-label>First day of calendar week</mat-label>
+          <mat-select id="calendar-week-start" [canSelectNullableOptions]="true"
+            [value]="calendarWeekStart()" (selectionChange)="calendarWeekStart.set($event.value)">
+            <mat-option [value]="null">Locale default</mat-option>
+            @for (day of weekDays; track day; let index = $index) {
+              <mat-option [value]="index">{{ day }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
         <p>App version: {{ appUpdate.version }} (build {{ appUpdate.build }})</p>
         @if (appUpdate.error()) { <p class="error-message" role="alert">{{ appUpdate.error() }}</p> }
         @if (cache.error()) { <p class="error-message" role="alert">{{ cache.error() }}</p> }

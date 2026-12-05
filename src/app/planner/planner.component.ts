@@ -32,12 +32,16 @@ import { AppUpdate } from './services/app-update';
 import { GameCache, isGameCache, PlannerCache } from './services/planner-cache';
 import { isGoalCompatible, pathCost } from './services/calc';
 import { isWeaponCompatible, weaponCost } from './data/weapon-progression';
+import { DisplayEvent, displayManualEvent, serverEventDate } from './services/event-recurrence';
 
 const VIEW_KEY = 'planner-view-v1';
 const TABS = ['materials', 'events', 'goals', 'weapons', 'settings'] as const;
 type PlannerTab = (typeof TABS)[number];
 const GAME_REFRESH_MS = 24 * 60 * 60 * 1000;
 const EVENT_REFRESH_MS = 60 * 60 * 1000;
+const WEEK_DAYS = [
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+] as const;
 
 interface GameDataState {
   refreshedAt: string | null;
@@ -56,11 +60,12 @@ interface PlannerView {
   overviewOpen: boolean;
   zzzDataMode: ZzzDataMode;
   showHiddenEvents: boolean;
+  calendarWeekStart: number | null;
 }
 
 function loadView(): PlannerView {
   const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false, zzzDataMode: 'live',
-    showHiddenEvents: false };
+    showHiddenEvents: false, calendarWeekStart: null };
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
     if (saved.filter === 'all' || GAMES.some((game) => game.id === saved.filter)) view.filter = saved.filter;
@@ -68,6 +73,9 @@ function loadView(): PlannerView {
     if (typeof saved.overviewOpen === 'boolean') view.overviewOpen = saved.overviewOpen;
     if (saved.zzzDataMode === 'live' || saved.zzzDataMode === 'beta') view.zzzDataMode = saved.zzzDataMode;
     if (typeof saved.showHiddenEvents === 'boolean') view.showHiddenEvents = saved.showHiddenEvents;
+    if (Number.isInteger(saved.calendarWeekStart) && saved.calendarWeekStart >= 0 && saved.calendarWeekStart <= 6) {
+      view.calendarWeekStart = saved.calendarWeekStart;
+    }
   } catch { /* ignore unreadable preferences */ }
   return view;
 }
@@ -110,6 +118,8 @@ export class PlannerComponent {
   readonly overviewOpen = signal(this.savedView.overviewOpen);
   readonly zzzDataMode = signal<ZzzDataMode>(this.savedView.zzzDataMode);
   readonly showHiddenEvents = signal(this.savedView.showHiddenEvents);
+  readonly calendarWeekStart = signal(this.savedView.calendarWeekStart);
+  readonly weekDays = WEEK_DAYS;
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
@@ -218,7 +228,7 @@ export class PlannerComponent {
   }));
 
   readonly filteredEvents = computed(() => [
-    ...this.store.events(),
+    ...this.store.events().map((event) => displayManualEvent(event, this.serverOffset(event.game), this.now().getTime())),
     ...this.feedEvents(),
   ].filter((event) => this.filter() === 'all' || event.game === this.filter())
     .map((event) => this.withOverride(event)));
@@ -228,12 +238,14 @@ export class PlannerComponent {
     return override ? { ...event, ...override } : event;
   }
 
-  private isCompleted(event: PlannerEvent | AutomaticPlannerEvent): boolean {
-    return event.id in this.store.eventCompleted();
+  private isCompleted(event: DisplayEvent): boolean {
+    return event.occurrenceKey ? event.occurrenceKey in this.store.eventOccurrenceCompleted()
+      : event.id in this.store.eventCompleted();
   }
 
-  private hiddenUntil(event: PlannerEvent | AutomaticPlannerEvent): string | undefined {
-    const until = this.store.eventHidden()[event.id];
+  private hiddenUntil(event: DisplayEvent): string | undefined {
+    const until = event.occurrenceKey ? this.store.eventOccurrenceHidden()[event.occurrenceKey]
+      : this.store.eventHidden()[event.id];
     return until && Date.parse(until) > this.now().getTime() ? until : undefined;
   }
 
@@ -284,13 +296,14 @@ export class PlannerComponent {
       return {
         event,
         countdown: this.eventCountdown(event),
-        start: this.eventDate(event.startsAt),
-        end: this.eventDate(event.endsAt),
+        start: serverEventDate(event.startsAt, this.serverOffset(event.game)),
+        end: serverEventDate(event.endsAt, this.serverOffset(event.game)),
         ended: Date.parse(event.endsAt) <= this.now().getTime(),
         edited: event.id in this.store.eventOverrides() && event.source === 'starrailassistant',
         completed: this.isCompleted(event),
         serverOffset: this.serverOffset(event.game),
-        ...(hiddenUntil ? { hiddenUntil: this.eventDate(hiddenUntil) } : {}),
+        serverLabel: this.serverFor(event.game).label,
+        ...(hiddenUntil ? { hiddenUntil: serverEventDate(hiddenUntil, this.serverOffset(event.game)) } : {}),
       };
     }),
   })));
@@ -359,7 +372,8 @@ export class PlannerComponent {
   constructor() {
     effect(() => {
       const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen(),
-        zzzDataMode: this.zzzDataMode(),         showHiddenEvents: this.showHiddenEvents() };
+        zzzDataMode: this.zzzDataMode(), showHiddenEvents: this.showHiddenEvents(),
+        calendarWeekStart: this.calendarWeekStart() };
       try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
     });
     effect(() => {
@@ -677,38 +691,79 @@ export class PlannerComponent {
     });
   }
 
-  openEventsDialog(event?: PlannerEvent | AutomaticPlannerEvent): void {
+  openEventsDialog(event?: DisplayEvent): void {
     const version = ++this.eventDialogVersion;
     this.eventNotice.set('');
+    const series = event?.source === 'manual' ? this.store.events().find((item) => item.id === event.id) : event;
     const original = event?.source === 'starrailassistant'
       ? this.feedEvents().find((item) => item.id === event.id) : undefined;
     const data: EventsModalData = {
       filter: this.filter,
-      event,
+      event: series,
+      server: (game) => this.serverFor(game),
+      weekStart: this.calendarWeekStart,
       ...(original ? { original } : {}),
       save: (savedEvent) => this.store.saveEvent(savedEvent),
       saveOverride: (id, override) => Object.keys(override).length
         ? this.store.setEventOverride(id, override) : this.store.resetEventOverride(id),
     };
     const ref = this.dialog.open<EventsModalComponent, EventsModalData, string>(EventsModalComponent, {
-      data, width: '760px', maxWidth: '95vw', maxHeight: '90vh', ariaLabel: 'Manage events',
+      data, width: '760px', maxWidth: '95vw', maxHeight: '90vh',
+      ariaLabel: original ? 'Edit automatic event' : event ? 'Edit custom event' : 'Add custom event',
     });
     ref.afterClosed().subscribe((notice) => {
       if (notice && this.eventDialogVersion === version) this.eventNotice.set(notice);
     });
   }
 
-  completeEvent(event: PlannerEvent | AutomaticPlannerEvent): void {
+  deleteEvent(id: string): void {
+    const event = this.store.events().find((item) => item.id === id);
+    if (!event) return;
+    this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
+      data: {
+        title: 'Delete event',
+        message: event.recurrence
+          ? `Delete "${event.name}"? This will delete the entire repeating series.`
+          : `Delete "${event.name}"?`,
+        confirmLabel: 'Delete',
+      },
+      width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm event deletion',
+    }).afterClosed().subscribe((result) => {
+      if (result?.confirmed) this.store.removeEvent(event.id);
+    });
+  }
+
+  completeEvent(event: DisplayEvent): void {
     this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
       data: {
         title: 'Complete event',
-        message: `Mark "${event.name}" as completed? It will be hidden until you show hidden events and restore it.`,
+        message: event.occurrenceKey
+          ? `Mark this occurrence of "${event.name}" as completed? It will remain hidden until it ends.`
+          : `Mark "${event.name}" as completed? It will be hidden until you show hidden events and restore it.`,
         confirmLabel: 'Complete',
       },
       width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm event completion',
     }).afterClosed().subscribe((result) => {
-      if (result?.confirmed) this.store.completeEvent(event.id);
+      if (result?.confirmed) {
+        if (event.occurrenceKey) this.store.completeOccurrence(event.occurrenceKey);
+        else this.store.completeEvent(event.id);
+      }
     });
+  }
+
+  snoozeEvent(event: DisplayEvent, until: string): void {
+    if (event.occurrenceKey) this.store.hideOccurrence(event.occurrenceKey, until);
+    else this.store.hideEvent(event.id, until);
+  }
+
+  unhideEvent(event: DisplayEvent): void {
+    if (event.occurrenceKey) this.store.unhideOccurrence(event.occurrenceKey);
+    else this.store.unhideEvent(event.id);
+  }
+
+  uncompleteEvent(event: DisplayEvent): void {
+    if (event.occurrenceKey) this.store.uncompleteOccurrence(event.occurrenceKey);
+    else this.store.uncompleteEvent(event.id);
   }
 
   openStaminaSettings(): void {

@@ -8,10 +8,17 @@ import { isGameServer } from './game-server';
 import { WeaponCatalog } from './weapon-catalog';
 import { isWeaponCompatible, weaponCost } from '../data/weapon-progression';
 import { applyConversionStep, ConversionStep } from './material-conversion';
+import { occurrenceStatePrefix } from './event-recurrence';
 
 function omitKey<T>(record: Record<string, T> | undefined, key: string): Record<string, T> {
-  const { [key]: _removed, ...rest } = record ?? {};
+  const rest = { ...record };
+  delete rest[key];
   return rest;
+}
+
+function omitEventState<T>(record: Record<string, T> | undefined, id: string): Record<string, T> {
+  const prefix = occurrenceStatePrefix(id);
+  return Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => !key.startsWith(prefix)));
 }
 
 @Injectable({ providedIn: 'root' })
@@ -31,6 +38,8 @@ export class PlannerStore {
   readonly eventOverrides = computed(() => this.state().eventOverrides ?? {});
   readonly eventHidden = computed(() => this.state().eventHidden ?? {});
   readonly eventCompleted = computed(() => this.state().eventCompleted ?? {});
+  readonly eventOccurrenceHidden = computed(() => this.state().eventOccurrenceHidden ?? {});
+  readonly eventOccurrenceCompleted = computed(() => this.state().eventOccurrenceCompleted ?? {});
   readonly servers = computed(() => this.state().servers ?? {});
 
   constructor() {
@@ -90,12 +99,22 @@ export class PlannerStore {
 
   saveEvent(event: PlannerEvent): void {
     if (!isPlannerEvent(event)) throw new Error('Invalid event');
-    this.state.update((s) => ({
-      ...s,
-      events: s.events.some((existing) => existing.id === event.id)
-        ? s.events.map((existing) => existing.id === event.id ? event : existing)
-        : [...s.events, event],
-    }));
+    this.state.update((s) => {
+      const original = s.events.find((existing) => existing.id === event.id);
+      const scheduleChanged = original && (original.game !== event.game || Date.parse(original.startsAt) !== Date.parse(event.startsAt) ||
+        Date.parse(original.endsAt) !== Date.parse(event.endsAt) || original.timeBasis !== event.timeBasis ||
+        JSON.stringify(original.recurrence) !== JSON.stringify(event.recurrence));
+      return {
+        ...s,
+        events: original ? s.events.map((existing) => existing.id === event.id ? event : existing) : [...s.events, event],
+        ...(scheduleChanged ? {
+          eventHidden: omitKey(s.eventHidden, event.id),
+          eventCompleted: omitKey(s.eventCompleted, event.id),
+          eventOccurrenceHidden: omitEventState(s.eventOccurrenceHidden, event.id),
+          eventOccurrenceCompleted: omitEventState(s.eventOccurrenceCompleted, event.id),
+        } : {}),
+      };
+    });
   }
 
   removeEvent(id: string): void {
@@ -104,6 +123,8 @@ export class PlannerStore {
       events: s.events.filter((event) => event.id !== id),
       eventHidden: omitKey(s.eventHidden, id),
       eventCompleted: omitKey(s.eventCompleted, id),
+      eventOccurrenceHidden: omitEventState(s.eventOccurrenceHidden, id),
+      eventOccurrenceCompleted: omitEventState(s.eventOccurrenceCompleted, id),
     }));
   }
 
@@ -130,6 +151,24 @@ export class PlannerStore {
 
   uncompleteEvent(id: string): void {
     this.state.update((s) => ({ ...s, eventCompleted: omitKey(s.eventCompleted, id) }));
+  }
+
+  hideOccurrence(key: string, until: string): void {
+    this.state.update((s) => ({ ...s, eventOccurrenceHidden: { ...s.eventOccurrenceHidden, [key]: until } }));
+  }
+
+  unhideOccurrence(key: string): void {
+    this.state.update((s) => ({ ...s, eventOccurrenceHidden: omitKey(s.eventOccurrenceHidden, key) }));
+  }
+
+  completeOccurrence(key: string): void {
+    this.state.update((s) => ({
+      ...s, eventOccurrenceCompleted: { ...s.eventOccurrenceCompleted, [key]: new Date().toISOString() },
+    }));
+  }
+
+  uncompleteOccurrence(key: string): void {
+    this.state.update((s) => ({ ...s, eventOccurrenceCompleted: omitKey(s.eventOccurrenceCompleted, key) }));
   }
 
   setRange(goalId: string, pathId: string, range: PathRange): void {

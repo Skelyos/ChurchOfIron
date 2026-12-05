@@ -29,6 +29,11 @@
   color: var(--mat-sys-primary, #bd9bff);
 }
 
+.snooze .delete-button {
+  --mat-icon-button-icon-color: var(--mat-sys-error, #f44336);
+  color: var(--mat-sys-error, #f44336);
+}
+
 .snooze-label {
   min-width: 64px;
   text-align: center;

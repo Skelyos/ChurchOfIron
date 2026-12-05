@@ -83,6 +83,13 @@ export interface StaminaConfig {
   max: number | null;
 }
 
+export type EventFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface EventRecurrence {
+  frequency: EventFrequency;
+  end: { type: 'never' } | { type: 'date'; date: string } | { type: 'count'; count: number };
+}
+
 export interface PlannerEvent {
   id: string;
   game: GameId;
@@ -91,9 +98,12 @@ export interface PlannerEvent {
   startsAt: string;
   endsAt: string;
   source: 'manual';
+  /** Server-clock events are stored as Asia-server instants, like the event feed. */
+  timeBasis?: 'server';
+  recurrence?: EventRecurrence;
 }
 
-export interface AutomaticPlannerEvent extends Omit<PlannerEvent, 'source'> {
+export interface AutomaticPlannerEvent extends Omit<PlannerEvent, 'source' | 'timeBasis' | 'recurrence'> {
   source: 'starrailassistant';
   category: 'activity' | 'banner';
   coverUrl?: string;
@@ -114,6 +124,9 @@ export interface PlannerState {
   eventHidden?: Record<string, string>;
   /** ISO completion time, keyed by event id. */
   eventCompleted?: Record<string, string>;
+  /** Per-occurrence state for recurring manual events. */
+  eventOccurrenceHidden?: Record<string, string>;
+  eventOccurrenceCompleted?: Record<string, string>;
   goals: Goal[];
   weapons?: WeaponInstance[];
   inventory: Inventory;
