@@ -1,18 +1,20 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { GameId, Inventory, Material } from '../../models/planner.model';
 import { EXPERIENCE_GROUPS, experienceGroup, planExperience } from '../../data/character-experience';
 import { materialSortFamily } from '../../data/material-metadata';
 import { DecimalPipe } from '@angular/common';
-import { MaterialGroup, MaterialRow } from './planner-materials.model';
+import { MaterialFilterOption, MaterialGroup, MaterialRow } from './planner-materials.model';
+import { ConversionModalComponent, ConversionModalData } from '../../modals/conversion-modal/conversion-modal.component';
 
 export { MaterialGroup, MaterialRow, MaterialSection } from './planner-materials.model';
-
-function hasBreakdown(row: MaterialRow | ReturnType<typeof planExperience>[number]): row is MaterialRow {
-  return 'breakdown' in row;
-}
 
 const TIER_BORDER_COLORS: Record<GameId, Partial<Record<number, string>>> = {
   zzz: { 1: '#aeb6c2', 2: '#68aef0', 3: '#ae83e7', 4: '#e8b85b' },
@@ -33,24 +35,28 @@ export function materialTierBorderColor(material: Material | undefined): string 
 
 @Component({
   selector: 'app-planner-materials',
-  imports: [FormsModule, MatFormFieldModule, MatInputModule, DecimalPipe],
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule,
+    MatTooltipModule, DecimalPipe],
   templateUrl: './planner-materials.component.html',
   styleUrls: ['../../planner-common.scss', './planner-materials.component.scss'],
 })
 export class PlannerMaterialsComponent {
+  private readonly dialog = inject(MatDialog);
   readonly groups = input.required<MaterialGroup[]>();
+  readonly hasTotals = input(true);
   readonly gameTitles = input<ReadonlyMap<GameId, string>>(new Map());
   readonly materials = input.required<Map<string, Material>>();
   readonly inventory = input.required<Inventory>();
   readonly unresolvedInventory = input.required<[string, number][]>();
-  readonly characters = input<{ id: string; name: string }[]>([]);
+  readonly options = input<MaterialFilterOption[]>([]);
+  readonly selection = input('');
+  readonly selectionChange = output<string>();
+  readonly characterOptions = computed(() => this.options().filter((option) => option.kind === 'character'));
+  readonly weaponOptions = computed(() => this.options().filter((option) => option.kind === 'weapon'));
   readonly inventoryChange = output<{ materialId: string; amount: number }>();
-  readonly selectedCharacter = signal('');
   readonly showCompleted = signal(false);
   readonly editingMaterial = signal('');
   readonly collapsedGames = signal<ReadonlySet<GameId>>(new Set());
-  readonly activeCharacter = computed(() =>
-    this.characters().some((character) => character.id === this.selectedCharacter()) ? this.selectedCharacter() : '');
   readonly unavailableIcons = signal(new Set<string>());
   readonly spriteLayouts = signal(new Map<string, 0 | 60 | 120 | null>());
   private readonly familyNames = computed(() => {
@@ -68,19 +74,16 @@ export class PlannerMaterialsComponent {
   readonly displayGroups = computed(() => this.groups().map((group) => ({
       ...group,
       sections: group.sections.map((section) => {
-        const sourceRows = section.rows.filter((row) => !this.activeCharacter() ||
-          row.characters.some((character) => character.id === this.activeCharacter()));
+        const sourceRows = section.rows;
         return {
           ...section,
           experienceTotals: sourceRows.filter((row) => experienceGroup(row.materialId)),
-          rows: sourceRows.flatMap((row) => {
+          rows: sourceRows.flatMap((row): MaterialRow[] => {
             const experience = experienceGroup(row.materialId);
             return experience ? planExperience(experience, row.characters, this.inventory()) : [row];
-          }).map((row) => ({
-            ...row,
-            breakdown: hasBreakdown(row) ? row.breakdown : undefined,
-          })).filter((row) => this.showCompleted() || row.missing > 0 ||
-            this.experienceItemIds.has(row.materialId) || row.materialId === this.editingMaterial())
+          }).filter((row) => this.showCompleted() || row.missing > 0 ||
+            this.experienceItemIds.has(row.materialId) || row.conversionCharacters ||
+            row.materialId === this.editingMaterial())
             .sort((a, b) => this.compareMaterials(a.materialId, b.materialId)),
         };
       }).filter((section) => section.rows.length),
@@ -88,6 +91,14 @@ export class PlannerMaterialsComponent {
   private readonly experienceItems = new Map(EXPERIENCE_GROUPS.flatMap((group) =>
     group.items.map((item, index) => [item.id, { group, index }] as const)));
   readonly experienceItemIds = new Set(this.experienceItems.keys());
+
+  openConversion(row: MaterialRow): void {
+    if (!row.conversionActions?.length) throw new Error('No suggested conversion is available.');
+    const data: ConversionModalData = {
+      materialId: row.materialId, actions: row.conversionActions, materials: this.materials(),
+    };
+    this.dialog.open(ConversionModalComponent, { data });
+  }
 
   toggleGame(game: GameId): void {
     this.collapsedGames.update((collapsed) => {
@@ -106,7 +117,9 @@ export class PlannerMaterialsComponent {
   }
 
   setInventory(materialId: string, value: number | null): void {
-    const amount = this.experienceItemIds.has(materialId) && typeof value === 'number' && Number.isFinite(value)
+    const conversionItem = this.groups().some((group) => group.sections.some((section) =>
+      section.rows.some((row) => row.materialId === materialId && row.conversionCharacters)));
+    const amount = (this.experienceItemIds.has(materialId) || conversionItem) && typeof value === 'number' && Number.isFinite(value)
       ? Math.floor(value) : value ?? 0;
     this.inventoryChange.emit({ materialId, amount });
   }

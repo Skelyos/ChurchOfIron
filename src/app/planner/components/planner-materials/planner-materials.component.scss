@@ -13,13 +13,9 @@
   gap: 8px;
 }
 
-.material-filters select {
+.material-filter-select {
+  width: 300px;
   max-width: 100%;
-  padding: 8px;
-  color: var(--mat-sys-on-surface, #f4f0fb);
-  background: var(--mat-sys-surface-container, #333);
-  border: 1px solid var(--mat-sys-outline-variant, #494650);
-  border-radius: 6px;
 }
 
 .material-game-heading button {
@@ -155,10 +151,29 @@ button[aria-expanded='true'] .material-game-arrow::before {
 .material-summary {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px 16px;
   padding: 8px 12px;
   background: color-mix(in srgb, var(--mat-sys-primary, #bd9bff) 20%, transparent);
   font-size: 0.85rem;
+}
+
+.conversion-button.mat-mdc-icon-button {
+  --mat-icon-button-touch-target-size: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 6px;
+}
+
+.conversion-button mat-icon {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
 }
 
 .material-card.done .material-summary {

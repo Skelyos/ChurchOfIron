@@ -1,9 +1,75 @@
 import { TestBed } from '@angular/core/testing';
 import { parseZzzMaterials } from '../../data/zzz-catalog';
-import { GAMES, GameId, Material } from '../../models/planner.model';
+import { GAMES, GameId, Goal, Material, PlannerEntity } from '../../models/planner.model';
+import { aggregateMaterialGroups } from '../../services/material-aggregation';
 import { materialTierBorderColor, PlannerMaterialsComponent } from './planner-materials.component';
 
 describe('planner material display', () => {
+  it('places a full-sized conversion button at the top right of the material details', () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const row = { required: 2, owned: 0, missing: 2, characters: [] };
+    fixture.componentRef.setInput('groups', [{
+      game: GAMES[0], sections: [{ id: 'promotion', label: 'Promotion', rows: [
+        { ...row, materialId: 'zzz:a' },
+        { ...row, materialId: 'zzz:b', conversionActions: [
+          { fromId: 'zzz:a', fromAmount: 3, toId: 'zzz:b', toAmount: 1, dependsOn: [] },
+        ] },
+      ] }],
+    }]);
+    fixture.componentRef.setInput('materials', new Map());
+    fixture.componentRef.setInput('inventory', {});
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.detectChanges();
+
+    const summaries = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.material-summary');
+    expect(summaries.length).toBe(2);
+    expect(summaries[1].getBoundingClientRect().height).toBe(summaries[0].getBoundingClientRect().height);
+    expect(summaries[1].querySelector('button')).toBeNull();
+    const details = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.material-details')[1];
+    const button = details.querySelector('button')!.getBoundingClientRect();
+    const bounds = details.getBoundingClientRect();
+    expect(button.height).toBe(32);
+    expect(button.top).toBe(bounds.top + 12);
+    expect(button.right).toBe(bounds.right - 12);
+    fixture.destroy();
+  });
+
+  it('keeps tier inputs visible and shows conversion instructions after inventory changes', () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231'];
+    const materials = new Map(ids.map((id, index) => [id, {
+      id, game: 'zzz' as const, name: ['Basic Seal', 'Advanced Seal', 'Specialty Seal'][index], tier: index + 1,
+    }]));
+    const entity: PlannerEntity = { id: 'zzz:a', game: 'zzz', name: 'A', kind: 'character', paths: [{
+      id: 'promotion', label: 'Promotion', steps: [{ label: 'Promotion', cost: { [ids[2]]: 1 } }],
+    }] };
+    const goal: Goal = { id: 'a', game: 'zzz', entityId: entity.id, ranges: { promotion: { current: 0, target: 1 } } };
+    const update = (inventory: Record<string, number>) => {
+      fixture.componentRef.setInput('inventory', inventory);
+      fixture.componentRef.setInput('groups', aggregateMaterialGroups(GAMES, [goal],
+        new Map([[entity.id, entity]]), inventory, [], new Map(), materials));
+    };
+    fixture.componentRef.setInput('materials', materials);
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.componentInstance.inventoryChange.subscribe(({ materialId, amount }) => update({ [materialId]: amount }));
+    update({});
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
+    const low = root.querySelector<HTMLInputElement>('[aria-label="Owned Basic Seal"]')!;
+    low.focus();
+    low.value = '9';
+    low.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(low);
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
+    expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).not.toBeNull();
+    expect(root.textContent).not.toContain('Suggested conversions');
+    expect(root.querySelector('[aria-label="Owned Specialty Seal"]')?.closest('.material-card')?.textContent)
+      .toContain('Missing 0');
+    fixture.destroy();
+  });
   it('collapses game groups independently and retains their state when filters hide them', async () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     const groups = GAMES.slice(0, 2).map((game, index) => ({
@@ -17,9 +83,6 @@ describe('planner material display', () => {
     fixture.componentRef.setInput('materials', new Map());
     fixture.componentRef.setInput('inventory', {});
     fixture.componentRef.setInput('unresolvedInventory', []);
-    fixture.componentRef.setInput('characters', [
-      { id: 'character-0', name: 'Character 0' }, { id: 'character-1', name: 'Character 1' },
-    ]);
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
@@ -37,10 +100,10 @@ describe('planner material display', () => {
     expect(getComputedStyle(content(0)).display).toBe('none');
     expect(content(1).hidden).toBeFalse();
 
-    fixture.componentInstance.selectedCharacter.set('character-1');
+    fixture.componentRef.setInput('groups', [groups[1]]);
     fixture.detectChanges();
     expect(root.querySelector(`#materials-game-${groups[0].game.id}`)).toBeNull();
-    fixture.componentInstance.selectedCharacter.set('');
+    fixture.componentRef.setInput('groups', groups);
     fixture.detectChanges();
     expect(content(0).hidden).toBeTrue();
     expect(button(0).getAttribute('aria-expanded')).toBe('false');
@@ -53,7 +116,7 @@ describe('planner material display', () => {
     fixture.destroy();
   });
 
-  it('filters materials without reallocating shared totals and keeps an edited completed item until blur', () => {
+  it('keeps an edited completed item until blur', () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     const group = {
       game: GAMES[0],
@@ -73,23 +136,16 @@ describe('planner material display', () => {
     fixture.componentRef.setInput('materials', new Map());
     fixture.componentRef.setInput('inventory', {});
     fixture.componentRef.setInput('unresolvedInventory', []);
-    fixture.componentRef.setInput('characters', [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]);
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelectorAll('.material-card').length).toBe(2);
-    const select = root.querySelector<HTMLSelectElement>('select')!;
-    select.value = 'a';
-    select.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-    expect(root.querySelectorAll('.material-card').length).toBe(1);
-    expect(root.querySelector('.material-card')?.textContent).toContain('Required 10');
-    expect(root.textContent).toContain('remain shared');
-    expect(root.querySelector('.material-card details')).toBeNull();
-    expect(root.querySelector('.material-characters')?.textContent).toContain('Alpha');
-    expect(root.querySelector('.material-characters')?.textContent).toContain('Beta');
-
     const input = root.querySelector<HTMLInputElement>('[aria-label="Owned zzz:shared"]')!;
+    const card = input.closest('.material-card')!;
+    expect(card.textContent).toContain('Required 10');
+    expect(card.querySelector('details')).toBeNull();
+    expect(card.querySelector('.material-characters')?.textContent).toContain('Alpha');
+    expect(card.querySelector('.material-characters')?.textContent).toContain('Beta');
     input.dispatchEvent(new Event('focus'));
     group.sections[0].rows[0] = { ...group.sections[0].rows[0], owned: 10, missing: 0 };
     fixture.componentRef.setInput('groups', [{ ...group }]);
@@ -97,35 +153,28 @@ describe('planner material display', () => {
     expect(root.querySelector('[aria-label="Owned zzz:shared"]')).not.toBeNull();
     input.dispatchEvent(new Event('blur'));
     fixture.detectChanges();
-    expect(root.querySelectorAll('.material-card').length).toBe(0);
+    expect(root.querySelectorAll('.material-card').length).toBe(1);
     root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
     fixture.detectChanges();
-    expect(root.querySelectorAll('.material-card').length).toBe(2);
-
-    fixture.componentRef.setInput('characters', [{ id: 'b', name: 'Beta' }]);
-    fixture.detectChanges();
-    expect(select.value).toBe('');
     expect(root.querySelectorAll('.material-card').length).toBe(3);
     fixture.destroy();
   });
 
-  it('retains the shared EXP item plan when filtering by a contributing character', () => {
+  it('displays the EXP total and item plan supplied by the selected aggregate', () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     fixture.componentRef.setInput('groups', [{
       game: GAMES[0],
       sections: [{ id: 'character-leveling', label: 'Character Leveling', rows: [{
-        materialId: 'zzz:character-exp', required: 3100, owned: 0, missing: 3100,
-        characters: [{ id: 'a', name: 'Alpha', required: 3000 }, { id: 'b', name: 'Beta', required: 100 }],
+        materialId: 'zzz:character-exp', required: 100, owned: 0, missing: 100,
+        characters: [{ id: 'b', name: 'Beta', required: 100 }],
       }] }],
     }]);
     fixture.componentRef.setInput('materials', new Map());
     fixture.componentRef.setInput('inventory', {});
     fixture.componentRef.setInput('unresolvedInventory', []);
-    fixture.componentRef.setInput('characters', [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]);
-    fixture.componentInstance.selectedCharacter.set('b');
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('Character EXP needed: 3,100');
+    expect(root.textContent).toContain('Character EXP needed: 100');
     expect(root.querySelectorAll('.material-card').length).toBe(3);
     fixture.destroy();
   });
@@ -345,7 +394,6 @@ describe('planner material display', () => {
     ]));
     fixture.componentRef.setInput('inventory', {});
     fixture.componentRef.setInput('unresolvedInventory', []);
-    fixture.componentRef.setInput('characters', [{ id: 'character', name: 'Character' }]);
     fixture.detectChanges();
 
     const ids = () => fixture.componentInstance.displayGroups().map((group) =>
@@ -361,7 +409,6 @@ describe('planner material display', () => {
         'endfield:item_char_skill_crown', 'endfield:high', 'endfield:low'],
     ];
     expect(ids()).toEqual(expected);
-    fixture.componentInstance.selectedCharacter.set('character');
     fixture.componentRef.setInput('inventory', { 'wuwa:43020004': 1 });
     fixture.detectChanges();
     expect(ids()).toEqual(expected);

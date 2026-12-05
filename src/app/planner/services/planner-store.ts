@@ -6,6 +6,7 @@ import { CatalogService } from './catalog-service';
 import { currentStamina, isStaminaConfig, staminaRules } from './stamina';
 import { WeaponCatalog } from './weapon-catalog';
 import { isWeaponCompatible, weaponCost } from '../data/weapon-progression';
+import { applyConversionStep, ConversionStep } from './material-conversion';
 
 @Injectable({ providedIn: 'root' })
 export class PlannerStore {
@@ -100,6 +101,10 @@ export class PlannerStore {
 
   setInventory(materialId: string, amount: number): void {
     this.state.update((s) => ({ ...s, inventory: { ...s.inventory, [materialId]: Math.max(0, amount || 0) } }));
+  }
+
+  applyMaterialConversion(step: ConversionStep): void {
+    this.state.update((state) => ({ ...state, inventory: applyConversionStep(state.inventory, step) }));
   }
 
   setStamina(game: GameId, current: number): void {

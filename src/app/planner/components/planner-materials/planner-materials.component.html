@@ -1,26 +1,37 @@
 <div class="material-filters">
-  <label>
-    Character
-    <select [ngModel]="activeCharacter()" (ngModelChange)="selectedCharacter.set($event)">
-      <option value="">All characters and weapons</option>
-      @for (character of characters(); track character.id) {
-        <option [value]="character.id">{{ character.name }}</option>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="material-filter-select">
+    <mat-label>Character or weapon</mat-label>
+    <mat-select [value]="selection()" (selectionChange)="selectionChange.emit($event.value)">
+      <mat-option value="">All characters and weapons</mat-option>
+      @if (characterOptions().length) {
+        <mat-optgroup label="Characters">
+          @for (option of characterOptions(); track option.value) {
+            <mat-option [value]="option.value">{{ option.name }}</mat-option>
+          }
+        </mat-optgroup>
       }
-    </select>
-  </label>
+      @if (weaponOptions().length) {
+        <mat-optgroup label="Weapons">
+          @for (option of weaponOptions(); track option.value) {
+            <mat-option [value]="option.value">{{ option.name }}</mat-option>
+          }
+        </mat-optgroup>
+      }
+    </mat-select>
+  </mat-form-field>
   <label>
     <input type="checkbox" [ngModel]="showCompleted()" (ngModelChange)="showCompleted.set($event)" />
     Show completed materials
   </label>
 </div>
-@if (activeCharacter()) {
-  <p class="muted">Showing materials used by this character. Requirements and owned inventory remain shared across all visible goals and weapons.</p>
+@if (selection()) {
+  <p class="muted">Showing requirements for the selected character and attached weapons, or the selected weapon. Owned inventory is shared.</p>
 }
-@if (!groups().length) {
+@if (!hasTotals()) {
   <p class="empty-state">No material totals available. Unresolved goals are not included.</p>
 } @else if (!displayGroups().length) {
   @if (showCompleted()) {
-    <p class="empty-state">No materials match this character filter.</p>
+    <p class="empty-state">No materials match this character or weapon filter.</p>
   } @else {
     <p class="empty-state">No missing materials for this filter. Show completed materials to see all requirements and edit their owned amounts.</p>
   }
@@ -77,6 +88,13 @@
                   (focus)="editingMaterial.set(row.materialId)" (blur)="editingMaterial.set('')"
                   (ngModelChange)="setInventory(row.materialId, $event)" />
               </mat-form-field>
+              @if (row.conversionActions?.length) {
+                <button mat-icon-button type="button" class="conversion-button"
+                  [attr.aria-label]="'Review conversions for ' + materialName(row.materialId)"
+                  matTooltip="Review and apply suggested conversions" (click)="openConversion(row)">
+                  <mat-icon>recycling</mat-icon>
+                </button>
+              }
             </div>
             @if (row.breakdown?.length) {
               <div class="material-breakdown" aria-label="Requirements by section">

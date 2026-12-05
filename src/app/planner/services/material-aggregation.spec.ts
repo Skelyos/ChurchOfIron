@@ -1,5 +1,5 @@
 import { WeaponDefinition } from '../data/weapon-progression';
-import { GAMES, Goal, PlannerEntity, WeaponInstance } from '../models/planner.model';
+import { GAMES, Goal, Material, PlannerEntity, WeaponInstance } from '../models/planner.model';
 import { aggregateMaterialGroups } from './material-aggregation';
 
 describe('weapon material aggregation', () => {
@@ -19,6 +19,55 @@ describe('weapon material aggregation', () => {
     id: 'weapon-1', entityId: definition.id, game: 'zzz', currentLevel: 0, targetLevel: 1,
     currentPromoted: false, targetPromoted: false,
   };
+
+  it('allocates a tier family once across character and weapon sections and exposes unused tiers', () => {
+    const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231'];
+    const materials = new Map(ids.map((id) => [id, { id, name: id, game: 'zzz' } as Material]));
+    const entity = { ...character, paths: [{ id: 'promotion', label: 'Promotion',
+      steps: [{ label: 'First', cost: { [ids[2]]: 1 } }] }] };
+    const engine = { ...definition, levelCosts: [{ [ids[2]]: 1 }] };
+    const groups = aggregateMaterialGroups(
+      GAMES, [goal], new Map([[entity.id, entity]]), { [ids[0]]: 9 },
+      [weapon], new Map([[engine.id, engine]]), materials,
+    );
+    const rows = groups[0].sections.flatMap((section) => section.rows);
+    expect(rows.map((row) => row.materialId).sort()).toEqual([...ids].sort());
+    const high = rows.find((row) => row.materialId === ids[2])!;
+    expect([high.required, high.owned, high.missing]).toEqual([2, 0, 1]);
+    expect(high.conversionSteps?.length).toBe(2);
+    expect(high.breakdown?.map((part) => part.required)).toEqual([1, 1]);
+    expect(rows.find((row) => row.materialId === ids[0])?.owned).toBe(9);
+  });
+
+  it('does not infer recipes from similarly named materials', () => {
+    const materials = new Map<string, Material>([
+      ['zzz:10', { id: 'zzz:10', name: 'Specialized Example', game: 'zzz', family: 'example', tier: 3 }],
+      ['zzz:11', { id: 'zzz:11', name: 'Basic Example', game: 'zzz', family: 'example', tier: 1 }],
+    ]);
+    const groups = aggregateMaterialGroups(GAMES, [goal], new Map([[character.id, character]]),
+      { 'zzz:11': 300 }, [], new Map(), materials);
+    expect(groups[0].sections[0].rows[0].missing).toBe(30);
+    expect(groups[0].sections[0].rows.length).toBe(1);
+  });
+
+  it('uses the WuWa recipe in the upward direction only', () => {
+    const ids = ['wuwa:41100011', 'wuwa:41100012', 'wuwa:41100013', 'wuwa:41100014'];
+    const materials = new Map(ids.map((id) => [id, { id, name: id, game: 'wuwa' } as Material]));
+    const resonator: PlannerEntity = { id: 'wuwa:a', name: 'A', game: 'wuwa', kind: 'character', paths: [{
+      id: 'promotion', label: 'Promotion', steps: [{ label: 'First', cost: { [ids[1]]: 1, [ids[3]]: 1 } }],
+    }] };
+    const wuwaGoal: Goal = { id: 'a', entityId: resonator.id, game: 'wuwa',
+      ranges: { promotion: { current: 0, target: 1 } } };
+    const rows = aggregateMaterialGroups(GAMES, [wuwaGoal], new Map([[resonator.id, resonator]]),
+      { [ids[0]]: 27, [ids[3]]: 1 }, [], new Map(), materials)[0].sections.flatMap((section) => section.rows);
+    expect(rows.find((row) => row.materialId === ids[1])?.missing).toBe(0);
+    expect(rows.find((row) => row.materialId === ids[1])?.conversionSteps).toEqual([
+      { fromId: ids[0], fromAmount: 3, toId: ids[1], toAmount: 1 },
+    ]);
+    const reverse = aggregateMaterialGroups(GAMES, [wuwaGoal], new Map([[resonator.id, resonator]]),
+      { [ids[3]]: 2 }, [], new Map(), materials)[0].sections.flatMap((section) => section.rows);
+    expect(reverse.find((row) => row.materialId === ids[1])?.missing).toBe(1);
+  });
 
   it('counts shared instances once and unattached copies separately with shared inventory', () => {
     const groups = aggregateMaterialGroups(

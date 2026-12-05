@@ -93,8 +93,10 @@
 
   <div role="tabpanel" id="materials-panel" aria-labelledby="materials-tab" [hidden]="activeTab() !== 'materials'">
     <app-planner-panel heading="Materials" subtitle="Materials grouped by progression, including saved weapons.">
-      <app-planner-materials [groups]="totalsByGame()" [gameTitles]="gameTitles()" [materials]="catalog.materials()" [inventory]="store.inventory()"
-        [characters]="materialCharacters()" [unresolvedInventory]="unresolvedInventory()"
+      <app-planner-materials [groups]="selectedMaterialTotals()" [hasTotals]="!!totalsByGame().length"
+        [gameTitles]="gameTitles()" [materials]="catalog.materials()" [inventory]="store.inventory()"
+        [options]="materialOptions()" [selection]="activeMaterialOption()?.value ?? ''"
+        [unresolvedInventory]="unresolvedInventory()" (selectionChange)="materialSelection.set($event)"
         (inventoryChange)="store.setInventory($event.materialId, $event.amount)" />
     </app-planner-panel>
   </div>

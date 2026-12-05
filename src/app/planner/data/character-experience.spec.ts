@@ -1,6 +1,14 @@
 import { experienceGroup, planExperience } from './character-experience';
 
 describe('EXP item plans', () => {
+  it('uses medium ZZZ logs at their actual EXP value and high logs for smaller needs', () => {
+    const group = experienceGroup('zzz:character-exp')!;
+    const large = planExperience(group, [{ id: 'a', name: 'A', required: 300 * 3000 }], { 'zzz:300002': 100 });
+    expect(large.map((row) => row.missing)).toEqual([280, 0, 0]);
+    const small = planExperience(group, [{ id: 'a', name: 'A', required: 9 * 600 }], { 'zzz:300003': 2 });
+    expect(small.map((row) => row.missing)).toEqual([0, 0, 0]);
+    expect(small.map((row) => row.required)).toEqual([2, 0, 0]);
+  });
   it('uses owned ZZZ tiers first and fills the shortfall from high to low', () => {
     const group = experienceGroup('zzz:character-exp')!;
     const rows = planExperience(group, [{ id: 'a', name: 'A', required: 10000 }], {

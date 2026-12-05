@@ -12,7 +12,7 @@ import { PlannerGoalsComponent } from './components/planner-goals/planner-goals.
 import { PlannerEventsComponent } from './components/planner-events/planner-events.component';
 import { PlannerEventSummaryComponent } from './components/planner-event-summary/planner-event-summary.component';
 import { PlannerMaterialsComponent } from './components/planner-materials/planner-materials.component';
-import { MaterialGroup } from './components/planner-materials/planner-materials.model';
+import { MaterialFilterOption, MaterialGroup } from './components/planner-materials/planner-materials.model';
 import { PlannerStaminaComponent, StaminaDisplay } from './components/planner-stamina/planner-stamina.component';
 import { CharacterModalComponent, CharacterModalData } from './modals/character-modal/character-modal.component';
 import { EventsModalComponent, EventsModalData } from './modals/events-modal/events-modal.component';
@@ -27,6 +27,8 @@ import { ZzzDataMode } from './services/catalog-providers/catalog-provider';
 import { EventFeed } from './services/event-feed';
 import { AppUpdate } from './services/app-update';
 import { GameCache, isGameCache, PlannerCache } from './services/planner-cache';
+import { isGoalCompatible, pathCost } from './services/calc';
+import { isWeaponCompatible, weaponCost } from './data/weapon-progression';
 
 const VIEW_KEY = 'planner-view-v1';
 const TABS = ['materials', 'events', 'goals', 'weapons', 'settings'] as const;
@@ -98,6 +100,7 @@ export class PlannerComponent {
   readonly catalogError = signal('');
   private readonly savedView = loadView();
   readonly filter = signal<GameId | 'all'>(this.savedView.filter);
+  readonly materialSelection = signal('');
   readonly activeTab = signal<PlannerTab>(this.savedView.tab);
   readonly overviewOpen = signal(this.savedView.overviewOpen);
   readonly zzzDataMode = signal<ZzzDataMode>(this.savedView.zzzDataMode);
@@ -144,14 +147,50 @@ export class PlannerComponent {
     game, weapons: this.visibleWeapons().filter((weapon) => weapon.game === game.id),
   })));
 
-  readonly materialCharacters = computed(() => {
+  readonly materialOptions = computed<MaterialFilterOption[]>(() => {
+    const weapons = this.visibleWeapons().filter((weapon) => {
+      if (weapon.currentLevel === weapon.targetLevel && weapon.currentPromoted === weapon.targetPromoted) return false;
+      const definition = this.weaponCatalog.definitions().get(weapon.entityId);
+      return !definition || !!definition.costsUnavailable || !isWeaponCompatible(weapon, definition) ||
+        Object.values(weaponCost(weapon, definition)).some((amount) => amount > 0);
+    });
+    const weaponIds = new Set(weapons.map((weapon) => weapon.id));
     const characters = new Map<string, string>();
     for (const goal of this.visibleGoals()) {
       const entity = this.entities().get(goal.entityId);
-      if (entity) characters.set(entity.id, entity.name);
+      if (entity && (!isGoalCompatible(goal, entity) ||
+        entity.paths.some((path) => Object.values(pathCost(goal, path)).some((amount) => amount > 0)) ||
+        (goal.weaponId && weaponIds.has(goal.weaponId)))) {
+        characters.set(entity.id, entity.name);
+      }
     }
-    return [...characters].map(([id, name]) => ({ id, name }));
+    const options: MaterialFilterOption[] = [...characters].map(([id, name]) =>
+      ({ value: `character:${id}`, name, kind: 'character', id }));
+    const counts = new Map<string, number>();
+    for (const weapon of weapons) counts.set(weapon.entityId, (counts.get(weapon.entityId) ?? 0) + 1);
+    const labels = new Map<string, number>();
+    const namedWeapons = weapons.map((weapon) => {
+      const definition = this.weaponCatalog.definitions().get(weapon.entityId);
+      const entry = this.weaponCatalog.entries().find((item) => item.id === weapon.entityId && item.game === weapon.game);
+      const name = definition?.name ?? entry?.name ?? weapon.entityId;
+      const label = (counts.get(weapon.entityId) ?? 0) > 1
+        ? `${name} (lvl ${weapon.currentLevel} → lvl ${weapon.targetLevel})` : name;
+      labels.set(label, (labels.get(label) ?? 0) + 1);
+      return { weapon, label };
+    });
+    const occurrences = new Map<string, number>();
+    for (const { weapon, label } of namedWeapons) {
+      const occurrence = (occurrences.get(label) ?? 0) + 1;
+      occurrences.set(label, occurrence);
+      options.push({
+        value: `weapon:${weapon.id}`, id: weapon.id, kind: 'weapon',
+        name: (labels.get(label) ?? 0) > 1 ? `${label} #${occurrence}` : label,
+      });
+    }
+    return options;
   });
+  readonly activeMaterialOption = computed(() =>
+    this.materialOptions().find((option) => option.value === this.materialSelection()));
 
   readonly totals = computed(() => this.store.requirementsFor(this.filter()));
 
@@ -217,8 +256,24 @@ export class PlannerComponent {
 
   readonly totalsByGame = computed<MaterialGroup[]>(() => aggregateMaterialGroups(
     this.visibleGames(), this.visibleGoals(), this.entities(), this.store.inventory(),
-    this.visibleWeapons(), this.weaponCatalog.definitions(),
+    this.visibleWeapons(), this.weaponCatalog.definitions(), this.catalog.materials(),
   ));
+  readonly selectedMaterialTotals = computed<MaterialGroup[]>(() => {
+    const selection = this.activeMaterialOption();
+    if (!selection) return this.totalsByGame();
+    const goals = selection.kind === 'character'
+      ? this.visibleGoals().filter((goal) => goal.entityId === selection.id) : [];
+    const weaponIds = new Set(goals.filter((goal) => {
+      const entity = this.entities().get(goal.entityId);
+      return entity && isGoalCompatible(goal, entity);
+    }).map((goal) => goal.weaponId));
+    const weapons = this.visibleWeapons().filter((weapon) =>
+      selection.kind === 'weapon' ? weapon.id === selection.id : weaponIds.has(weapon.id));
+    return aggregateMaterialGroups(
+      this.visibleGames(), goals, this.entities(), this.store.inventory(), weapons, this.weaponCatalog.definitions(),
+      this.catalog.materials(),
+    );
+  });
 
   /** Running events first, then upcoming, then ended. */
   private eventOrder(event: PlannerEvent | AutomaticPlannerEvent): number {

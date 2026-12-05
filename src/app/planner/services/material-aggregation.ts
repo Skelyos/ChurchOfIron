@@ -1,8 +1,10 @@
-import { GAMES, GameId, Goal, Inventory, PlannerEntity, UpgradePath, WeaponInstance } from '../models/planner.model';
+import { GAMES, GameId, Goal, Inventory, Material, PlannerEntity, UpgradePath, WeaponInstance } from '../models/planner.model';
 import { CHARACTER_LEVEL_PATH, ExperienceCharacter } from '../data/character-experience';
+import { MATERIAL_CONVERSION_FAMILIES } from '../data/material-conversions';
 import { isWeaponCompatible, WeaponDefinition, weaponCost } from '../data/weapon-progression';
 import { isGoalCompatible, pathCost } from './calc';
 import { MaterialGroup, MaterialRow, MaterialSection } from '../components/planner-materials/planner-materials.model';
+import { conversionActions, planMaterialConversions } from './material-conversion';
 
 interface MaterialUse {
   required: number;
@@ -47,6 +49,7 @@ export function aggregateMaterialGroups(
   inventory: Inventory,
   weapons: WeaponInstance[] = [],
   weaponDefinitions: Map<string, WeaponDefinition> = new Map(),
+  materials: Map<string, Material> = new Map(),
 ): MaterialGroup[] {
   return games.map((game) => {
     const sectionUses = new Map<string, MaterialSectionUse>();
@@ -150,6 +153,28 @@ export function aggregateMaterialGroups(
       .map((section) => ({ id: section.id, label: section.label, rows: rowsBySection.get(section.id) ?? [] }))
       .filter((section) => section.rows.length);
     if (sharedRows.length) sections.push({ id: 'shared-materials', label: 'Shared Materials', rows: sharedRows });
+    for (const family of MATERIAL_CONVERSION_FAMILIES) {
+      if (family.game !== game.id || !family.items.every((id) => materials.get(id)?.game === game.id)) continue;
+      const rows = sections.flatMap((section) => section.rows).filter((row) => family.items.includes(row.materialId));
+      if (!rows.length) continue;
+      const required = Object.fromEntries(rows.map((row) => [row.materialId, row.required]));
+      const allocation = planMaterialConversions(family, required, inventory);
+      const actions = conversionActions(family, required, inventory, allocation);
+      const conversionCharacters = [...new Set(rows.flatMap((row) => row.characters.map((character) => character.id)))];
+      const destination = sections.find((section) => section.rows.includes(rows[0]))!;
+      for (const id of family.items) {
+        let row = rows.find((item) => item.materialId === id);
+        if (!row) {
+          row = makeRow(id, 0, new Map());
+          destination.rows.push(row);
+        }
+        const planned = allocation.get(id)!;
+        row.missing = planned.missing;
+        row.conversionSteps = planned.steps;
+        row.conversionActions = actions.get(id);
+        row.conversionCharacters = conversionCharacters;
+      }
+    }
     return { game, sections };
   }).filter((group) => group.sections.length);
 }

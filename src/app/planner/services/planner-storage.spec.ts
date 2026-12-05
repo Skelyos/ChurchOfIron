@@ -20,6 +20,22 @@ describe('planner persistence and events', () => {
     storage = new PlannerStorage();
   });
 
+  it('persists each completed conversion and leaves inventory unchanged when a step fails', () => {
+    const saved = { ...structuredClone(EMPTY_STATE), inventory: { low: 9, mid: 0 } };
+    const save = jasmine.createSpy('save');
+    TestBed.configureTestingModule({
+      providers: [{ provide: PlannerStorage, useValue: { load: () => saved, save } }],
+    });
+    const store = TestBed.inject(PlannerStore);
+    const step = { fromId: 'low', fromAmount: 9, toId: 'mid', toAmount: 3 };
+    store.applyMaterialConversion(step);
+    TestBed.tick();
+    expect(store.inventory()).toEqual({ low: 0, mid: 3 });
+    expect(save).toHaveBeenCalledWith(jasmine.objectContaining({ inventory: { low: 0, mid: 3 } }));
+    expect(() => store.applyMaterialConversion(step)).toThrowError(/current inventory/);
+    expect(store.inventory()).toEqual({ low: 0, mid: 3 });
+  });
+
   it('preserves legacy goals and inventory while adding an empty event list', () => {
     const old = {
       goals: [{ id: 'g', entityId: 'zzz:ellen', game: 'zzz' as const, ranges: { skills: { current: 1, target: 4 } } }],

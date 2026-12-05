@@ -1,0 +1,29 @@
+<h2 mat-dialog-title class="dialog-title">Convert {{ name(data.materialId) }}</h2>
+<mat-dialog-content>
+  <p>These suggestions are already included in missing amounts. Apply each conversion after completing it in-game; this updates your saved owned inventory.</p>
+  <ol class="conversion-list">
+    @for (action of data.actions; track $index; let index = $index) {
+      <li class="conversion-step">
+        <span>{{ action.fromAmount | number }} {{ name(action.fromId) }} → {{ action.toAmount | number }} {{ name(action.toId) }}</span>
+        <div class="conversion-actions">
+          @if (completed().has(index)) {
+            <span>Applied</span>
+          } @else {
+            <button mat-stroked-button type="button" [disabled]="!!disabledReason(index)" (click)="apply(index)">
+              Apply
+            </button>
+            @if (disabledReason(index); as reason) {
+              <span class="warning-icon" tabindex="0" [matTooltip]="reason" [attr.aria-label]="reason">
+                <mat-icon aria-hidden="true">info</mat-icon>
+              </span>
+            }
+          }
+        </div>
+      </li>
+    }
+  </ol>
+  @if (error()) { <p class="error-message" role="alert">{{ error() }}</p> }
+</mat-dialog-content>
+<mat-dialog-actions class="dialog-actions">
+  <button mat-button type="button" mat-dialog-close>Close</button>
+</mat-dialog-actions>

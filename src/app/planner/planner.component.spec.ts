@@ -1,5 +1,7 @@
 import { signal } from '@angular/core';
 import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { MatSelect } from '@angular/material/select';
 import { OverlayContainer } from '@angular/cdk/overlay';
 import { MatDialog } from '@angular/material/dialog';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -1666,6 +1668,286 @@ describe('planner dialogs', () => {
     expect(component.totalsByGame()[0].sections[0].rows[0].required).toBe(4);
     fixture.destroy();
   });
+
+  it('applies conversion steps individually and blocks dependent steps until prerequisites are done', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushMicrotasks();
+    const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231'];
+    const names = ['Basic Seal', 'Advanced Seal', 'Specialty Seal'];
+    const alpha: PlannerEntity = { ...entity, paths: [{
+      id: 'promotion', label: 'Promotion', steps: [{ label: 'First', cost: { [ids[2]]: 1 } }],
+    }] };
+    component.catalog.entities.set(new Map([[alpha.id, alpha]]));
+    component.catalog.materials.set(new Map(ids.map((id, index) => [id, { id, game: 'zzz', name: names[index] }])));
+    component.store.addGoal(alpha, { promotion: { current: 0, target: 1 } });
+    component.store.setInventory(ids[0], 9);
+    component.activeTab.set('materials');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = root.querySelector<HTMLButtonElement>(
+      '[aria-label="Review conversions for Specialty Seal"]')!;
+    button.click();
+    fixture.detectChanges();
+    flushMicrotasks();
+    tick(500);
+    fixture.detectChanges();
+    const modal = overlay.querySelector<HTMLElement>('app-conversion-modal')!;
+    expect(modal.textContent).toContain('9 Basic Seal → 3 Advanced Seal');
+    expect(modal.textContent).toContain('3 Advanced Seal → 1 Specialty Seal');
+    const applyButtons = () => Array.from(modal.querySelectorAll<HTMLButtonElement>('button'))
+      .filter((item) => item.textContent?.trim() === 'Apply');
+    expect(applyButtons().length).toBe(2);
+    expect(applyButtons()[0].disabled).toBeFalse();
+    expect(applyButtons()[1].disabled).toBeTrue();
+    expect(modal.querySelector('[aria-label="Apply prerequisite step 1 first."]')).not.toBeNull();
+    component.store.setInventory(ids[0], 0);
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(applyButtons()[0].disabled).toBeTrue();
+    expect(modal.querySelector('[aria-label="Not enough Basic Seal in owned inventory."]')).not.toBeNull();
+    component.store.setInventory(ids[0], 9);
+    TestBed.tick();
+    fixture.detectChanges();
+    applyButtons()[0].click();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(component.store.inventory()[ids[0]]).toBe(0);
+    expect(component.store.inventory()[ids[1]]).toBe(3);
+    expect(applyButtons()[0].disabled).toBeFalse();
+    applyButtons()[0].click();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(component.store.inventory()[ids[1]]).toBe(0);
+    expect(component.store.inventory()[ids[2]]).toBe(1);
+    expect(modal.textContent).toContain('Applied');
+    clickText(modal, 'Close');
+    tick(500);
+    fixture.detectChanges();
+    expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).toBeNull();
+    fixture.destroy();
+  }));
+
+  it('recalculates tier conversions for the selected character using shared inventory', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushMicrotasks();
+    const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231'];
+    const alpha: PlannerEntity = { ...entity, paths: [{
+      id: 'promotion', label: 'Promotion', steps: [{ label: 'First', cost: { [ids[2]]: 1 } }],
+    }] };
+    const beta = { ...alpha, id: 'zzz:beta', name: 'Beta' };
+    component.catalog.entities.set(new Map([[alpha.id, alpha], [beta.id, beta]]));
+    component.catalog.materials.set(new Map(ids.map((id) => [id, { id, game: 'zzz', name: id }])));
+    component.store.addGoal(alpha, { promotion: { current: 0, target: 1 } });
+    component.store.addGoal(beta, { promotion: { current: 0, target: 1 } });
+    component.store.setInventory(ids[0], 9);
+    fixture.detectChanges();
+    const high = () => component.selectedMaterialTotals()[0].sections.flatMap((section) => section.rows)
+      .find((row) => row.materialId === ids[2])!;
+    expect([high().required, high().missing]).toEqual([2, 1]);
+    component.materialSelection.set(`character:${alpha.id}`);
+    fixture.detectChanges();
+    expect([high().required, high().missing]).toEqual([1, 0]);
+    expect(high().conversionSteps?.length).toBe(2);
+    fixture.destroy();
+  }));
+
+  it('filters requirements to a character and its attached weapons or one weapon instance', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushMicrotasks();
+    const alpha: PlannerEntity = {
+      ...entity, paths: [
+        { id: 'promotion', label: 'Promotion', steps: [{ label: 'First', cost: { 'zzz:1': 2 } }] },
+        { id: 'character-level', label: 'Level', steps: [{ label: 'Level 2', cost: { 'zzz:character-exp': 1000 } }] },
+      ],
+    };
+    const beta = { ...alpha, id: 'zzz:beta', name: 'Beta' };
+    component.catalog.entities.set(new Map([[alpha.id, alpha], [beta.id, beta]]));
+    const baseWeapon = {
+      entityId: weaponDefinition.id, game: 'zzz' as const, currentLevel: 0, targetLevel: 1,
+      currentPromoted: false, targetPromoted: false,
+    };
+    component.store.saveWeapon({ ...baseWeapon, id: 'weapon-a' });
+    component.store.saveWeapon({ ...baseWeapon, id: 'weapon-b' });
+    component.store.saveWeapon({ ...baseWeapon, id: 'weapon-c', currentLevel: 1 });
+    const uniqueDefinition = { ...weaponDefinition, id: 'zzz:weapon:unique', name: 'Unique engine' };
+    component.weaponCatalog.definitions.set(new Map([
+      [weaponDefinition.id, weaponDefinition], [uniqueDefinition.id, uniqueDefinition],
+    ]));
+    component.store.saveWeapon({ ...baseWeapon, id: 'weapon-unique', entityId: uniqueDefinition.id });
+    const ranges = { promotion: { current: 0, target: 1 }, 'character-level': { current: 0, target: 1 } };
+    component.store.addGoal(alpha, ranges, 'weapon-a');
+    component.store.addGoal(alpha, ranges, 'weapon-a');
+    component.store.addGoal(beta, ranges, 'weapon-b');
+    component.store.setInventory('zzz:1', 5);
+    component.activeTab.set('materials');
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const selectElement = root.querySelector<HTMLElement>('.material-filters mat-select')!;
+    const select = fixture.debugElement.query(By.directive(MatSelect)).componentInstance as MatSelect;
+    const openSelect = () => {
+      selectElement.click();
+      flushMicrotasks();
+      tick(500);
+      fixture.detectChanges();
+    };
+    openSelect();
+    const panel = () => select.panel.nativeElement as HTMLElement;
+    const groups = Array.from(panel().querySelectorAll('mat-optgroup'));
+    expect(select.triggerValue).toBe('All characters and weapons');
+    expect(groups.length).toBe(2);
+    expect(groups[0].textContent).toContain('Characters');
+    expect(groups[0].textContent).toContain('Test character');
+    expect(groups[0].textContent).not.toContain('Test engine');
+    expect(groups[1].textContent).toContain('Weapons');
+    expect(groups[1].textContent).toContain('Test engine');
+    expect(groups[1].textContent).not.toContain('Test character');
+    const options = Array.from(panel().querySelectorAll('mat-option'), (option) => option.textContent?.trim());
+    expect(options[0]).toBe('All characters and weapons');
+    expect(options).toContain('Test engine (lvl 0 → lvl 1) #1');
+    expect(options).toContain('Test engine (lvl 0 → lvl 1) #2');
+    expect(options).not.toContain('Test engine (lvl 1 → lvl 1)');
+    expect(options).toContain('Unique engine');
+    expect(options).not.toContain('Unique engine (lvl 0 → lvl 1)');
+
+    const chooseOpenOption = (name: string) => {
+      const option = Array.from(panel().querySelectorAll<HTMLElement>('mat-option'))
+        .find((item) => item.textContent?.trim() === name);
+      if (!option) throw new Error(`Material option not found: ${name}`);
+      option.click();
+      flushMicrotasks();
+      tick(500);
+      fixture.detectChanges();
+    };
+    const choose = (name: string) => {
+      openSelect();
+      chooseOpenOption(name);
+    };
+    const row = () => component.selectedMaterialTotals()[0]?.sections
+      .flatMap((section) => section.rows).find((item) => item.materialId === 'zzz:1');
+    expect(row()?.required).toBe(36);
+    chooseOpenOption('Test character');
+    expect(row()).toEqual(jasmine.objectContaining({
+      required: 14, owned: 5, missing: 9,
+      breakdown: [
+        { sectionId: 'promotion', sectionLabel: 'Promotion', required: 4 },
+        { sectionId: 'weapon-progression', sectionLabel: 'Weapon Progression', required: 10 },
+      ],
+    }));
+    expect(row()?.characters.map((item) => item.id)).toEqual([alpha.id, 'weapon-a']);
+    expect(root.textContent).toContain('Character EXP needed: 2,000');
+    expect(root.querySelector('[aria-label="Owned zzz:300002"]')?.closest('.material-card')?.textContent)
+      .toContain('Suggested 3');
+    expect(root.querySelector('[aria-label="Owned zzz:300001"]')?.closest('.material-card')?.textContent)
+      .toContain('Suggested 2');
+    expect(Array.from(root.querySelectorAll('.material-card')).every((card) =>
+      !card.textContent?.includes('Beta'))).toBeTrue();
+
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    expect(select.value).toBe('');
+    expect(component.selectedMaterialTotals()).toEqual([]);
+    openSelect();
+    expect(panel().querySelectorAll('mat-optgroup').length).toBe(0);
+    expect(panel().querySelectorAll('mat-option').length).toBe(1);
+    select.close();
+    tick(500);
+    fixture.detectChanges();
+    component.filter.set('all');
+    fixture.detectChanges();
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(select.value).toBe(`character:${alpha.id}`);
+
+    choose('Test engine (lvl 0 → lvl 1) #2');
+    expect(row()).toEqual(jasmine.objectContaining({ required: 10, owned: 5, missing: 5 }));
+    expect(row()?.breakdown).toBeUndefined();
+    expect(root.textContent).not.toContain('Character EXP needed');
+    expect(root.textContent).toContain('Weapon EXP needed: 100');
+    component.store.setInventory('zzz:1', 10);
+    fixture.detectChanges();
+    expect(root.querySelector('[aria-label="Owned Material"]')).toBeNull();
+    root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
+    fixture.detectChanges();
+    flushMicrotasks();
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Owned Material"]')?.value).toBe('10');
+    root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
+    component.store.setInventory('zzz:1', 5);
+    fixture.detectChanges();
+
+    choose('All characters and weapons');
+    expect(row()?.required).toBe(36);
+    choose('Test engine (lvl 0 → lvl 1) #2');
+    component.store.removeWeapon('weapon-b');
+    fixture.detectChanges();
+    expect(select.value).toBe('');
+    expect(row()?.required).toBe(26);
+    expect(Array.from(root.querySelectorAll('.material-card')).some((card) =>
+      card.textContent?.includes('Beta'))).toBeTrue();
+    fixture.destroy();
+  }));
+
+  it('hides built filter options while keeping characters with attached upgrades and covered costs', fakeAsync(() => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    flushMicrotasks();
+    const built = { ...entity, id: 'zzz:built', name: 'Built' };
+    const attached = { ...entity, id: 'zzz:attached', name: 'Attached' };
+    const active = { ...entity, id: 'zzz:active', name: 'Active' };
+    component.catalog.entities.set(new Map([[built.id, built], [attached.id, attached], [active.id, active]]));
+    component.weaponCatalog.definitions.set(new Map([[weaponDefinition.id, {
+      ...weaponDefinition, promotions: [{ level: 1, cost: { 'zzz:1': 3 } }],
+    }]]));
+    const weapon = {
+      id: 'pending', entityId: weaponDefinition.id, game: 'zzz' as const, currentLevel: 0, targetLevel: 1,
+      currentPromoted: false, targetPromoted: false,
+    };
+    component.store.saveWeapon(weapon);
+    component.store.saveWeapon({ ...weapon, id: 'built-weapon', currentLevel: 1 });
+    component.store.saveWeapon({ ...weapon, id: 'unknown-weapon', entityId: 'zzz:unknown' });
+    component.store.saveWeapon({ ...weapon, id: 'unknown-built', entityId: 'zzz:unknown', currentLevel: 1 });
+    component.store.addGoal(built, { promotion: { current: 0, target: 0 } });
+    component.store.addGoal(attached, { promotion: { current: 0, target: 0 } }, weapon.id);
+    component.store.addGoal(active, { promotion: { current: 0, target: 1 } });
+    component.store.setInventory('zzz:1', 100);
+    fixture.detectChanges();
+
+    const values = () => component.materialOptions().map((option) => option.value);
+    expect(values()).not.toContain(`character:${built.id}`);
+    expect(values()).toContain(`character:${attached.id}`);
+    expect(values()).toContain(`character:${active.id}`);
+    expect(values()).toContain('weapon:pending');
+    expect(values()).not.toContain('weapon:built-weapon');
+    expect(values()).toContain('weapon:unknown-weapon');
+    expect(values()).not.toContain('weapon:unknown-built');
+    expect(component.materialOptions().find((option) => option.value === 'weapon:pending')?.name).toBe('Test engine');
+
+    component.materialSelection.set(`character:${attached.id}`);
+    component.store.saveWeapon({ ...weapon, currentLevel: 1 });
+    fixture.detectChanges();
+    expect(values()).not.toContain('weapon:pending');
+    expect(values()).not.toContain(`character:${attached.id}`);
+    expect(component.activeMaterialOption()).toBeUndefined();
+    expect(component.selectedMaterialTotals()).toEqual(component.totalsByGame());
+
+    component.store.saveWeapon({ ...weapon, currentLevel: 1, targetPromoted: true });
+    fixture.detectChanges();
+    expect(values()).toContain('weapon:pending');
+    expect(values()).toContain(`character:${attached.id}`);
+    expect(component.selectedMaterialTotals()[0].sections[0].rows[0].required).toBe(3);
+
+    component.store.setGoalRanges(component.store.goals().find((goal) => goal.entityId === active.id)!.id,
+      { promotion: { current: 1, target: 1 } });
+    expect(values()).not.toContain(`character:${active.id}`);
+    fixture.destroy();
+  }));
 
   it('groups materials by progression and family, keeps tier order stable, and counts shared inventory once', () => {
     const fixture = TestBed.createComponent(PlannerComponent);
