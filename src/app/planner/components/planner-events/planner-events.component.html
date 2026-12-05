@@ -7,6 +7,13 @@
           <div>
             <h4>{{ item.event.name }}</h4>
             <p class="muted">{{ item.event.source === 'manual' ? 'Manual' : 'StarRailAssistant' }}@if (item.event.source === 'starrailassistant' && item.event.category === 'banner') { · Banner }</p>
+            @if (item.completed || item.hiddenUntil || item.edited) {
+              <p class="event-chips">
+                @if (item.completed) { <span class="event-chip event-chip-completed">Completed</span> }
+                @if (item.hiddenUntil) { <span class="event-chip">Hidden until {{ item.hiddenUntil }}</span> }
+                @if (item.edited) { <span class="event-chip">Edited</span> }
+              </p>
+            }
           </div>
           <span class="event-countdown">{{ item.countdown }}</span>
         </div>
@@ -23,12 +30,30 @@
           }
         </div>
       </mat-card-content>
-      @if (item.event.source === 'manual') {
-        <mat-card-actions align="end">
+      <mat-card-actions align="end" class="event-actions">
+        @if (!item.completed && !item.hiddenUntil && !item.ended) {
+          <app-event-snooze [endsAt]="item.event.endsAt" [now]="now()" [offsetHours]="item.serverOffset"
+            (snooze)="snooze.emit({ id: item.event.id, until: $event })" (complete)="complete.emit(item.event)"
+            (edit)="edit.emit(item.event)" />
+        }
+        @if (item.hiddenUntil) {
+          <button mat-button type="button" (click)="unhide.emit(item.event.id)">Unhide</button>
+        }
+        @if (item.completed) {
+          <button mat-button type="button" (click)="uncomplete.emit(item.event.id)">Restore</button>
+        } @else if (item.hiddenUntil || item.ended) {
+          <button mat-button type="button" (click)="complete.emit(item.event)">Complete</button>
+        }
+        @if (item.edited) {
+          <button mat-button type="button" (click)="resetOverride.emit(item.event.id)">Reset to original</button>
+        }
+        @if (item.completed || item.hiddenUntil || item.ended) {
           <button mat-button type="button" (click)="edit.emit(item.event)">Edit</button>
+        }
+        @if (item.event.source === 'manual') {
           <button mat-button color="warn" type="button" (click)="remove.emit(item.event.id)">Delete</button>
-        </mat-card-actions>
-      }
+        }
+      </mat-card-actions>
     </mat-card>
   } @empty {
     <p class="empty-state">No events for {{ group.game.name }}.</p>

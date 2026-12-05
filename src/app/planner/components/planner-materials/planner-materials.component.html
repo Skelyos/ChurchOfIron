@@ -19,10 +19,9 @@
       }
     </mat-select>
   </mat-form-field>
-  <label>
-    <input type="checkbox" [ngModel]="showCompleted()" (ngModelChange)="showCompleted.set($event)" />
+  <mat-slide-toggle [checked]="showCompleted()" (change)="showCompleted.set($event.checked)">
     Show completed materials
-  </label>
+  </mat-slide-toggle>
 </div>
 @if (selection()) {
   <p class="muted">Showing requirements for the selected character and attached weapons, or the selected weapon. Owned inventory is shared.</p>

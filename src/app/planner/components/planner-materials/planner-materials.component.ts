@@ -6,10 +6,12 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { GameId, Inventory, Material } from '../../models/planner.model';
 import { EXPERIENCE_GROUPS, experienceGroup, planExperience } from '../../data/character-experience';
 import { materialSortFamily, materialTierBorderColor } from '../../data/material-metadata';
+import { MATERIAL_CONVERSION_FAMILIES } from '../../data/material-conversions';
 import { DecimalPipe } from '@angular/common';
 import { MaterialFilterOption, MaterialGroup, MaterialRow } from './planner-materials.model';
 import { ConversionModalComponent, ConversionModalData } from '../../modals/conversion-modal/conversion-modal.component';
@@ -28,7 +30,7 @@ const ZZZ_SKILL_CHIP_TYPES: Record<string, string> = {
 @Component({
   selector: 'app-planner-materials',
   imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule,
-    MatTooltipModule, DecimalPipe],
+    MatSlideToggleModule, MatTooltipModule, DecimalPipe],
   templateUrl: './planner-materials.component.html',
   styleUrls: ['../../planner-common.scss', './planner-materials.component.scss'],
 })
@@ -63,7 +65,17 @@ export class PlannerMaterialsComponent {
     }
     return families;
   });
-  readonly displayGroups = computed(() => this.groups().map((group) => ({
+  readonly displayGroups = computed(() => this.groups().map((group) => {
+    const incompleteConversionItems = new Set<string>();
+    for (const section of group.sections) {
+      for (const row of section.rows) {
+        if (row.conversionCharacters && (row.missing > 0 || row.conversionActions?.length)) {
+          const family = MATERIAL_CONVERSION_FAMILIES.find((item) => item.items.includes(row.materialId));
+          family?.items.forEach((id) => incompleteConversionItems.add(id));
+        }
+      }
+    }
+    return {
       ...group,
       sections: group.sections.map((section) => {
         const sourceRows = section.rows;
@@ -72,14 +84,18 @@ export class PlannerMaterialsComponent {
           experienceTotals: sourceRows.filter((row) => experienceGroup(row.materialId)),
           rows: sourceRows.flatMap((row): MaterialRow[] => {
             const experience = experienceGroup(row.materialId);
-            return experience ? planExperience(experience, row.characters, this.inventory()) : [row];
+            if (!experience) return [row];
+            const planned = planExperience(experience, row.characters, this.inventory());
+            return this.showCompleted() || planned.some((item) => item.missing > 0)
+              ? planned : planned.filter((item) => item.materialId === this.editingMaterial());
           }).filter((row) => this.showCompleted() || row.missing > 0 ||
-            this.experienceItemIds.has(row.materialId) || row.conversionCharacters ||
+            this.experienceItemIds.has(row.materialId) || incompleteConversionItems.has(row.materialId) ||
             row.materialId === this.editingMaterial())
             .sort((a, b) => this.compareMaterials(a.materialId, b.materialId)),
         };
       }).filter((section) => section.rows.length),
-    })).filter((group) => group.sections.length));
+    };
+  }).filter((group) => group.sections.length));
   private readonly experienceItems = new Map(EXPERIENCE_GROUPS.flatMap((group) =>
     group.items.map((item, index) => [item.id, { group, index }] as const)));
   readonly experienceItemIds = new Set(this.experienceItems.keys());

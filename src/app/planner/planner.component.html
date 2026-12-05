@@ -102,10 +102,11 @@
   </div>
   <div role="tabpanel" id="events-panel" aria-labelledby="events-tab" [hidden]="activeTab() !== 'events'">
     <app-planner-panel class="events-card" heading="Events" subtitle="Times shown in your local time zone.">
-      <button panel-actions mat-icon-button type="button" aria-label="Show ended events"
-        [attr.aria-pressed]="showEndedEvents()" [attr.title]="showEndedEvents() ? 'Hide ended events' : 'Show ended events'"
-        (click)="showEndedEvents.set(!showEndedEvents())">
-        <mat-icon>{{ showEndedEvents() ? 'visibility' : 'visibility_off' }}</mat-icon>
+      <button panel-actions mat-icon-button type="button" aria-label="Show hidden events"
+        [attr.aria-pressed]="showHiddenEvents()"
+        [attr.title]="showHiddenEvents() ? 'Hide ended, snoozed and completed events' : 'Show ended, snoozed and completed events'"
+        (click)="showHiddenEvents.set(!showHiddenEvents())">
+        <mat-icon>{{ showHiddenEvents() ? 'visibility' : 'visibility_off' }}</mat-icon>
       </button>
       @if (eventFeedError()) {
         <p class="error-message" role="alert">Some event feeds could not be refreshed.
@@ -113,9 +114,12 @@
         </p>
       }
       <app-planner-event-summary [summary]="eventSummary()" />
-      <p class="muted">Automatic event times assume UTC+8 and may differ on other game servers.</p>
-      <app-planner-events [groups]="eventsByGame()" [gameTitles]="gameTitles()"
-        (edit)="openEventsDialog($event)" (remove)="store.removeEvent($event)" />
+      <p class="muted">Automatic event times follow each game's selected server (Manage settings; Asia by default).</p>
+      <app-planner-events [groups]="eventsByGame()" [gameTitles]="gameTitles()" [now]="now()"
+        (edit)="openEventsDialog($event)" (remove)="store.removeEvent($event)"
+        (snooze)="store.hideEvent($event.id, $event.until)" (unhide)="store.unhideEvent($event)"
+        (complete)="completeEvent($event)" (uncomplete)="store.uncompleteEvent($event)"
+        (resetOverride)="store.resetEventOverride($event)" />
     </app-planner-panel>
   </div>
   <div role="tabpanel" id="goals-panel" aria-labelledby="goals-tab" [hidden]="activeTab() !== 'goals'">
@@ -145,6 +149,15 @@
       @for (game of games; track game.id) {
         <section class="game-settings" [attr.aria-labelledby]="'settings-' + game.id">
           <h3 [id]="'settings-' + game.id">{{ gameTitles().get(game.id) }}</h3>
+          <mat-form-field appearance="outline">
+            <mat-label>Server</mat-label>
+            <mat-select [value]="serverFor(game.id).id" (selectionChange)="store.setServer(game.id, $event.value)">
+              @for (server of gameServers[game.id]; track server.id) {
+                <mat-option [value]="server.id">{{ server.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <p class="muted">Sets the clock used for event start and end times and for snooze day ends.</p>
           @if (game.id === 'zzz') {
             <mat-button-toggle-group aria-label="Zenless Zone Zero data version" [value]="zzzDataMode()"
               (change)="setZzzDataMode($event.value)">

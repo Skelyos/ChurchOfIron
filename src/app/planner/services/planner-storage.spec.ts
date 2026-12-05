@@ -82,6 +82,20 @@ describe('planner persistence and events', () => {
     expect(() => storage.parse(JSON.stringify({ ...state, events: [{ ...event, startsAt: 'invalid' }] }))).toThrow();
   });
 
+  it('round-trips event overrides, snoozes and completions and rejects malformed ones', () => {
+    const state = {
+      ...structuredClone(EMPTY_STATE),
+      eventOverrides: { feed: { name: 'Fixed', endsAt: '2026-12-25T00:00:00Z' } },
+      eventHidden: { feed: '2026-12-12T00:00:00Z' },
+      eventCompleted: { other: '2026-12-11T00:00:00Z' },
+    };
+    expect(storage.parse(JSON.stringify(state))).toEqual(state);
+    expect(() => storage.parse(JSON.stringify({ ...state, eventOverrides: { feed: { name: ' ' } } }))).toThrow();
+    expect(() => storage.parse(JSON.stringify({ ...state, eventOverrides: { feed: { id: 'x' } } }))).toThrow();
+    expect(() => storage.parse(JSON.stringify({ ...state, eventHidden: { feed: 'soon' } }))).toThrow();
+    expect(() => storage.parse(JSON.stringify({ ...state, eventCompleted: [] }))).toThrow();
+  });
+
   it('round-trips shared weapon instances and rejects duplicate or malformed instances', () => {
     const weapon = {
       id: 'weapon-1', entityId: 'zzz:weapon:1', game: 'zzz' as const,

@@ -6,13 +6,17 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { GAMES, GameId, PlannerEvent } from '../../models/planner.model';
+import { AutomaticPlannerEvent, EventOverride, GAMES, GameId, PlannerEvent } from '../../models/planner.model';
 import { localEventInput, parseLocalEventInput } from '../../services/event-time';
 
 export interface EventsModalData {
   filter: Signal<GameId | 'all'>;
-  event?: PlannerEvent;
+  event?: PlannerEvent | AutomaticPlannerEvent;
+  /** Unedited feed event; present when editing an automatic event locally. */
+  original?: AutomaticPlannerEvent;
   save: (event: PlannerEvent) => void;
+  /** An empty override resets the event to its original details. */
+  saveOverride?: (id: string, override: EventOverride) => void;
 }
 
 interface EventDraft {
@@ -58,6 +62,12 @@ export class EventsModalComponent {
     return { id: '', game: this.eventGame(), name: '', description: '', startsAt: '', endsAt: '' };
   }
 
+  resetToOriginal(): void {
+    if (!this.data.original || !this.data.saveOverride) return;
+    this.data.saveOverride(this.data.original.id, {});
+    this.ref.close('Event reset to the original details.');
+  }
+
   cancelEvent(): void {
     this.eventDraft = this.emptyEventDraft();
     this.eventError.set('');
@@ -75,6 +85,18 @@ export class EventsModalComponent {
     if (!draft.name.trim() || !start || !end || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) ||
         end.getTime() <= start.getTime()) {
       this.eventError.set('Enter a name and valid dates; the end must be after the start.');
+      return;
+    }
+    const feedOriginal = this.data.original;
+    if (feedOriginal && this.data.saveOverride) {
+      const override: EventOverride = {
+        ...(draft.name.trim() !== feedOriginal.name ? { name: draft.name.trim() } : {}),
+        ...(draft.description.trim() !== feedOriginal.description ? { description: draft.description.trim() } : {}),
+        ...(start.toISOString() !== feedOriginal.startsAt ? { startsAt: start.toISOString() } : {}),
+        ...(end.toISOString() !== feedOriginal.endsAt ? { endsAt: end.toISOString() } : {}),
+      };
+      this.data.saveOverride(feedOriginal.id, override);
+      this.ref.close('Event updated locally.');
       return;
     }
     this.data.save({

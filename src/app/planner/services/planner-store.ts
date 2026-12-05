@@ -1,12 +1,18 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { GAMES, GameId, Goal, PathRange, PlannerEntity, PlannerEvent, PlannerState, StaminaConfig, StaminaSettings, WeaponInstance } from '../models/planner.model';
+import { EventOverride, GAMES, GameId, Goal, PathRange, PlannerEntity, PlannerEvent, PlannerState, StaminaConfig, StaminaSettings, WeaponInstance } from '../models/planner.model';
 import { isGoalCompatible, requirements, totalCost } from './calc';
-import { isPlannerEvent, isWeaponInstance, PlannerStorage } from './planner-storage';
+import { isEventOverride, isPlannerEvent, isWeaponInstance, PlannerStorage } from './planner-storage';
 import { CatalogService } from './catalog-service';
 import { currentStamina, isStaminaConfig, staminaRules } from './stamina';
+import { isGameServer } from './game-server';
 import { WeaponCatalog } from './weapon-catalog';
 import { isWeaponCompatible, weaponCost } from '../data/weapon-progression';
 import { applyConversionStep, ConversionStep } from './material-conversion';
+
+function omitKey<T>(record: Record<string, T> | undefined, key: string): Record<string, T> {
+  const { [key]: _removed, ...rest } = record ?? {};
+  return rest;
+}
 
 @Injectable({ providedIn: 'root' })
 export class PlannerStore {
@@ -22,6 +28,10 @@ export class PlannerStore {
   readonly staminaConfig = computed(() => this.state().staminaConfig);
   readonly staminaChips = computed(() => this.state().staminaChips ?? {});
   readonly events = computed(() => this.state().events);
+  readonly eventOverrides = computed(() => this.state().eventOverrides ?? {});
+  readonly eventHidden = computed(() => this.state().eventHidden ?? {});
+  readonly eventCompleted = computed(() => this.state().eventCompleted ?? {});
+  readonly servers = computed(() => this.state().servers ?? {});
 
   constructor() {
     effect(() => this.storage.save(this.state()));
@@ -89,7 +99,37 @@ export class PlannerStore {
   }
 
   removeEvent(id: string): void {
-    this.state.update((s) => ({ ...s, events: s.events.filter((event) => event.id !== id) }));
+    this.state.update((s) => ({
+      ...s,
+      events: s.events.filter((event) => event.id !== id),
+      eventHidden: omitKey(s.eventHidden, id),
+      eventCompleted: omitKey(s.eventCompleted, id),
+    }));
+  }
+
+  setEventOverride(id: string, override: EventOverride): void {
+    if (!isEventOverride(override)) throw new Error('Invalid event');
+    this.state.update((s) => ({ ...s, eventOverrides: { ...s.eventOverrides, [id]: override } }));
+  }
+
+  resetEventOverride(id: string): void {
+    this.state.update((s) => ({ ...s, eventOverrides: omitKey(s.eventOverrides, id) }));
+  }
+
+  hideEvent(id: string, until: string): void {
+    this.state.update((s) => ({ ...s, eventHidden: { ...s.eventHidden, [id]: until } }));
+  }
+
+  unhideEvent(id: string): void {
+    this.state.update((s) => ({ ...s, eventHidden: omitKey(s.eventHidden, id) }));
+  }
+
+  completeEvent(id: string): void {
+    this.state.update((s) => ({ ...s, eventCompleted: { ...s.eventCompleted, [id]: new Date().toISOString() } }));
+  }
+
+  uncompleteEvent(id: string): void {
+    this.state.update((s) => ({ ...s, eventCompleted: omitKey(s.eventCompleted, id) }));
   }
 
   setRange(goalId: string, pathId: string, range: PathRange): void {
@@ -110,6 +150,11 @@ export class PlannerStore {
   setStamina(game: GameId, current: number): void {
     const value: StaminaSettings = { current: Math.max(0, current || 0), updatedAt: new Date().toISOString() };
     this.state.update((s) => ({ ...s, stamina: { ...s.stamina, [game]: value } }));
+  }
+
+  setServer(game: GameId, server: string): void {
+    if (!isGameServer(game, server)) throw new Error('Invalid game server');
+    this.state.update((s) => ({ ...s, servers: { ...s.servers, [game]: server } }));
   }
 
   setStaminaChips(game: GameId, chips: number[]): void {

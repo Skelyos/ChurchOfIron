@@ -18,6 +18,8 @@ import { CharacterModalComponent, CharacterModalData } from './modals/character-
 import { EventsModalComponent, EventsModalData } from './modals/events-modal/events-modal.component';
 import { StaminaSettingsModalComponent, StaminaSettingsModalData } from './modals/stamina-settings-modal/stamina-settings-modal.component';
 import { MatIconModule } from '@angular/material/icon';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { WeaponCatalog } from './services/weapon-catalog';
 import { WeaponModalComponent, WeaponModalData } from './modals/weapon-modal/weapon-modal.component';
@@ -25,6 +27,7 @@ import { ConfirmModalComponent, ConfirmModalData, ConfirmModalResult } from './m
 import { PlannerWeaponsComponent } from './components/planner-weapons/planner-weapons.component';
 import { ZzzDataMode } from './services/catalog-providers/catalog-provider';
 import { EventFeed } from './services/event-feed';
+import { GAME_SERVERS, serverFor, shiftFeedTime } from './services/game-server';
 import { AppUpdate } from './services/app-update';
 import { GameCache, isGameCache, PlannerCache } from './services/planner-cache';
 import { isGoalCompatible, pathCost } from './services/calc';
@@ -52,19 +55,19 @@ interface PlannerView {
   tab: PlannerTab;
   overviewOpen: boolean;
   zzzDataMode: ZzzDataMode;
-  showEndedEvents: boolean;
+  showHiddenEvents: boolean;
 }
 
 function loadView(): PlannerView {
   const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false, zzzDataMode: 'live',
-    showEndedEvents: true };
+    showHiddenEvents: false };
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
     if (saved.filter === 'all' || GAMES.some((game) => game.id === saved.filter)) view.filter = saved.filter;
     if (TABS.includes(saved.tab)) view.tab = saved.tab;
     if (typeof saved.overviewOpen === 'boolean') view.overviewOpen = saved.overviewOpen;
     if (saved.zzzDataMode === 'live' || saved.zzzDataMode === 'beta') view.zzzDataMode = saved.zzzDataMode;
-    if (typeof saved.showEndedEvents === 'boolean') view.showEndedEvents = saved.showEndedEvents;
+    if (typeof saved.showHiddenEvents === 'boolean') view.showHiddenEvents = saved.showHiddenEvents;
   } catch { /* ignore unreadable preferences */ }
   return view;
 }
@@ -74,6 +77,8 @@ function loadView(): PlannerView {
   imports: [
     MatButtonModule,
     MatButtonToggleModule,
+    MatFormFieldModule,
+    MatSelectModule,
     PlannerPanelComponent,
     PlannerGoalsComponent,
     PlannerEventsComponent,
@@ -104,7 +109,7 @@ export class PlannerComponent {
   readonly activeTab = signal<PlannerTab>(this.savedView.tab);
   readonly overviewOpen = signal(this.savedView.overviewOpen);
   readonly zzzDataMode = signal<ZzzDataMode>(this.savedView.zzzDataMode);
-  readonly showEndedEvents = signal(this.savedView.showEndedEvents);
+  readonly showHiddenEvents = signal(this.savedView.showHiddenEvents);
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
   readonly weaponError = signal('');
@@ -194,14 +199,51 @@ export class PlannerComponent {
 
   readonly totals = computed(() => this.store.requirementsFor(this.filter()));
 
+  readonly gameServers = GAME_SERVERS;
+
+  serverOffset(game: GameId): number {
+    return this.serverFor(game).offsetHours;
+  }
+
+  serverFor(game: GameId) {
+    return serverFor(game, this.store.servers()[game]);
+  }
+
+  /** Feed times are Asia-server wall-clock; re-read them on the selected server. */
+  private readonly feedEvents = computed(() => this.games.flatMap((game) => {
+    const offset = this.serverOffset(game.id);
+    return this.eventFeed.state()[game.id].events.map((event) => offset === 8 ? event : {
+      ...event, startsAt: shiftFeedTime(event.startsAt, offset), endsAt: shiftFeedTime(event.endsAt, offset),
+    });
+  }));
+
   readonly filteredEvents = computed(() => [
     ...this.store.events(),
-    ...this.games.flatMap((game) => this.eventFeed.state()[game.id].events),
-  ].filter((event) => this.filter() === 'all' || event.game === this.filter()));
+    ...this.feedEvents(),
+  ].filter((event) => this.filter() === 'all' || event.game === this.filter())
+    .map((event) => this.withOverride(event)));
+
+  private withOverride(event: PlannerEvent | AutomaticPlannerEvent): PlannerEvent | AutomaticPlannerEvent {
+    const override = event.source === 'starrailassistant' ? this.store.eventOverrides()[event.id] : undefined;
+    return override ? { ...event, ...override } : event;
+  }
+
+  private isCompleted(event: PlannerEvent | AutomaticPlannerEvent): boolean {
+    return event.id in this.store.eventCompleted();
+  }
+
+  private hiddenUntil(event: PlannerEvent | AutomaticPlannerEvent): string | undefined {
+    const until = this.store.eventHidden()[event.id];
+    return until && Date.parse(until) > this.now().getTime() ? until : undefined;
+  }
 
   readonly eventSummary = computed(() => {
-    const summary = { current: 0, upcoming: 0, ended: 0 };
+    const summary = { current: 0, upcoming: 0, ended: 0, completed: 0 };
     for (const event of this.filteredEvents()) {
+      if (this.isCompleted(event)) {
+        summary.completed++;
+        continue;
+      }
       const order = this.eventOrder(event);
       summary[order === 0 ? 'current' : order === 1 ? 'upcoming' : 'ended']++;
     }
@@ -209,7 +251,8 @@ export class PlannerComponent {
   });
 
   readonly visibleEvents = computed(() => this.filteredEvents()
-    .filter((event) => this.showEndedEvents() || Date.parse(event.endsAt) > this.now().getTime())
+    .filter((event) => this.showHiddenEvents() || (Date.parse(event.endsAt) > this.now().getTime() &&
+      !this.isCompleted(event) && !this.hiddenUntil(event)))
     .sort((a, b) => this.eventOrder(a) - this.eventOrder(b) || this.eventSortTime(a) - this.eventSortTime(b)));
 
   readonly eventFeedError = computed(() => this.games.some((game) => {
@@ -236,12 +279,20 @@ export class PlannerComponent {
 
   readonly eventsByGame = computed(() => this.visibleGames().map((game) => ({
     game,
-    events: this.visibleEvents().filter((event) => event.game === game.id).map((event) => ({
-      event,
-      countdown: this.eventCountdown(event),
-      start: this.eventDate(event.startsAt),
-      end: this.eventDate(event.endsAt),
-    })),
+    events: this.visibleEvents().filter((event) => event.game === game.id).map((event) => {
+      const hiddenUntil = this.hiddenUntil(event);
+      return {
+        event,
+        countdown: this.eventCountdown(event),
+        start: this.eventDate(event.startsAt),
+        end: this.eventDate(event.endsAt),
+        ended: Date.parse(event.endsAt) <= this.now().getTime(),
+        edited: event.id in this.store.eventOverrides() && event.source === 'starrailassistant',
+        completed: this.isCompleted(event),
+        serverOffset: this.serverOffset(event.game),
+        ...(hiddenUntil ? { hiddenUntil: this.eventDate(hiddenUntil) } : {}),
+      };
+    }),
   })));
 
   readonly staminaDisplays = computed<StaminaDisplay[]>(() => this.visibleGames().map((game) => ({
@@ -308,7 +359,7 @@ export class PlannerComponent {
   constructor() {
     effect(() => {
       const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen(),
-        zzzDataMode: this.zzzDataMode(), showEndedEvents: this.showEndedEvents() };
+        zzzDataMode: this.zzzDataMode(),         showHiddenEvents: this.showHiddenEvents() };
       try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
     });
     effect(() => {
@@ -626,19 +677,37 @@ export class PlannerComponent {
     });
   }
 
-  openEventsDialog(event?: PlannerEvent): void {
+  openEventsDialog(event?: PlannerEvent | AutomaticPlannerEvent): void {
     const version = ++this.eventDialogVersion;
     this.eventNotice.set('');
+    const original = event?.source === 'starrailassistant'
+      ? this.feedEvents().find((item) => item.id === event.id) : undefined;
     const data: EventsModalData = {
       filter: this.filter,
       event,
+      ...(original ? { original } : {}),
       save: (savedEvent) => this.store.saveEvent(savedEvent),
+      saveOverride: (id, override) => Object.keys(override).length
+        ? this.store.setEventOverride(id, override) : this.store.resetEventOverride(id),
     };
     const ref = this.dialog.open<EventsModalComponent, EventsModalData, string>(EventsModalComponent, {
       data, width: '760px', maxWidth: '95vw', maxHeight: '90vh', ariaLabel: 'Manage events',
     });
     ref.afterClosed().subscribe((notice) => {
       if (notice && this.eventDialogVersion === version) this.eventNotice.set(notice);
+    });
+  }
+
+  completeEvent(event: PlannerEvent | AutomaticPlannerEvent): void {
+    this.dialog.open<ConfirmModalComponent, ConfirmModalData, ConfirmModalResult>(ConfirmModalComponent, {
+      data: {
+        title: 'Complete event',
+        message: `Mark "${event.name}" as completed? It will be hidden until you show hidden events and restore it.`,
+        confirmLabel: 'Complete',
+      },
+      width: '420px', maxWidth: '95vw', ariaLabel: 'Confirm event completion',
+    }).afterClosed().subscribe((result) => {
+      if (result?.confirmed) this.store.completeEvent(event.id);
     });
   }
 

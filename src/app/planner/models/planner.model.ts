@@ -99,7 +99,21 @@ export interface AutomaticPlannerEvent extends Omit<PlannerEvent, 'source'> {
   coverUrl?: string;
 }
 
+/** Local corrections applied over an automatic (feed) event. */
+export interface EventOverride {
+  name?: string;
+  description?: string;
+  startsAt?: string;
+  endsAt?: string;
+}
+
 export interface PlannerState {
+  /** Local edits to feed events, keyed by feed event id. */
+  eventOverrides?: Record<string, EventOverride>;
+  /** ISO time until which an event is snoozed, keyed by event id. */
+  eventHidden?: Record<string, string>;
+  /** ISO completion time, keyed by event id. */
+  eventCompleted?: Record<string, string>;
   goals: Goal[];
   weapons?: WeaponInstance[];
   inventory: Inventory;
@@ -107,6 +121,8 @@ export interface PlannerState {
   staminaConfig: Partial<Record<GameId, StaminaConfig>>;
   /** Quick-adjust chip amounts per game; negative values subtract energy. */
   staminaChips?: Partial<Record<GameId, number[]>>;
+  /** Selected game server id per game (see GAME_SERVERS); the first server of each game is the default. */
+  servers?: Partial<Record<GameId, string>>;
   events: PlannerEvent[];
 }
 

@@ -4,6 +4,7 @@ export interface EventSummary {
   current: number;
   upcoming: number;
   ended: number;
+  completed: number;
 }
 
 @Component({
@@ -13,6 +14,7 @@ export interface EventSummary {
       <li><strong>{{ summary().current }}</strong> current</li>
       <li><strong>{{ summary().upcoming }}</strong> upcoming</li>
       <li><strong>{{ summary().ended }}</strong> ended</li>
+      <li><strong>{{ summary().completed }}</strong> completed</li>
     </ul>
   `,
   styles: `

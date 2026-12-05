@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
-import { GAMES, PlannerEvent, PlannerState, WeaponInstance } from '../models/planner.model';
+import { EventOverride, GAMES, PlannerEvent, PlannerState, WeaponInstance } from '../models/planner.model';
 import { isStaminaConfig } from './stamina';
+import { isGameServer } from './game-server';
 
 export const EMPTY_STATE: PlannerState = { goals: [], inventory: {}, stamina: {}, staminaConfig: {}, events: [] };
 
@@ -27,6 +28,23 @@ export function isPlannerEvent(value: unknown): value is PlannerEvent {
   const start = Date.parse(event.startsAt);
   const end = Date.parse(event.endsAt);
   return Number.isFinite(start) && Number.isFinite(end) && end > start;
+}
+
+const isIso = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+function isRecordOf<T>(value: unknown, check: (item: unknown) => item is T): value is Record<string, T> {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.values(value).every(check);
+}
+
+export function isEventOverride(value: unknown): value is EventOverride {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if ((item['name'] !== undefined && (typeof item['name'] !== 'string' || !item['name'].trim())) ||
+      (item['description'] !== undefined && typeof item['description'] !== 'string') ||
+      (item['startsAt'] !== undefined && !isIso(item['startsAt'])) ||
+      (item['endsAt'] !== undefined && !isIso(item['endsAt']))) return false;
+  return Object.keys(item).every((key) => ['name', 'description', 'startsAt', 'endsAt'].includes(key));
 }
 
 /** Swap this implementation for a remote one (e.g. Amplify/DynamoDB) later. */
@@ -63,18 +81,32 @@ export class PlannerStorage {
         Array.isArray(data.staminaChips) || Object.entries(data.staminaChips).some(([id, value]) =>
           !GAMES.some((item) => item.id === id) || !Array.isArray(value) ||
           !value.every((n) => Number.isInteger(n) && n !== 0)))) throw new Error('Invalid stamina chips');
+    if (data.servers !== undefined && (!data.servers || typeof data.servers !== 'object' ||
+        Array.isArray(data.servers) || Object.entries(data.servers).some(([id, value]) => {
+          const game = GAMES.find((item) => item.id === id);
+          return !game || !isGameServer(game.id, value);
+        }))) throw new Error('Invalid game servers');
     if (data.weapons !== undefined && (!Array.isArray(data.weapons) ||
         !data.weapons.every(isWeaponInstance) ||
         new Set(data.weapons.map((weapon: WeaponInstance) => weapon.id)).size !== data.weapons.length)) {
       throw new Error('Invalid saved weapons');
     }
+    if ((data.eventOverrides !== undefined && !isRecordOf(data.eventOverrides, isEventOverride)) ||
+        (data.eventHidden !== undefined && !isRecordOf(data.eventHidden, isIso)) ||
+        (data.eventCompleted !== undefined && !isRecordOf(data.eventCompleted, isIso))) {
+      throw new Error('Invalid event state');
+    }
     return {
       goals: Array.isArray(data.goals) ? data.goals : [],
+      ...(data.eventOverrides === undefined ? {} : { eventOverrides: data.eventOverrides }),
+      ...(data.eventHidden === undefined ? {} : { eventHidden: data.eventHidden }),
+      ...(data.eventCompleted === undefined ? {} : { eventCompleted: data.eventCompleted }),
       ...(data.weapons === undefined ? {} : { weapons: data.weapons }),
       inventory: data.inventory && typeof data.inventory === 'object' ? data.inventory : {},
       stamina: data.stamina && typeof data.stamina === 'object' ? data.stamina : {},
       staminaConfig: data.staminaConfig ?? {},
       ...(data.staminaChips === undefined ? {} : { staminaChips: data.staminaChips }),
+      ...(data.servers === undefined ? {} : { servers: data.servers }),
       events: data.events ?? [],
     };
   }

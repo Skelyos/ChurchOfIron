@@ -34,7 +34,7 @@ describe('planner material display', () => {
     fixture.destroy();
   });
 
-  it('keeps tier inputs visible and shows conversion instructions after inventory changes', () => {
+  it('keeps a conversion family visible until its suggested conversions are applied', () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231'];
     const materials = new Map(ids.map((id, index) => [id, {
@@ -59,17 +59,76 @@ describe('planner material display', () => {
     expect(root.querySelectorAll('.material-card input').length).toBe(3);
     const low = root.querySelector<HTMLInputElement>('[aria-label="Owned Basic Seal"]')!;
     low.focus();
+    low.value = '3';
+    low.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
     low.value = '9';
     low.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(document.activeElement).toBe(low);
     expect(root.querySelectorAll('.material-card input').length).toBe(3);
+    low.blur();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
     expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).not.toBeNull();
-    expect(root.textContent).not.toContain('Suggested conversions');
     expect(root.querySelector('[aria-label="Owned Specialty Seal"]')?.closest('.material-card')?.textContent)
       .toContain('Missing 0');
+    update({ [ids[1]]: 3 });
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
+    expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).not.toBeNull();
+    update({ [ids[2]]: 1 });
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card').length).toBe(0);
+    expect(root.textContent).toContain('No missing materials for this filter');
+    const toggle = root.querySelector<HTMLButtonElement>('mat-slide-toggle button[role="switch"]')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
+    expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).toBeNull();
+    toggle.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card').length).toBe(0);
+    update({});
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card input').length).toBe(3);
     fixture.destroy();
   });
+
+  it('checks conversion-family completion across sections independently of other families', () => {
+    const fixture = TestBed.createComponent(PlannerMaterialsComponent);
+    const ids = ['zzz:100211', 'zzz:100221', 'zzz:100231', 'zzz:100212', 'zzz:100222', 'zzz:100232'];
+    const materials = new Map(ids.map((id) => [id, { id, game: 'zzz' as const, name: id }]));
+    const entity: PlannerEntity = { id: 'zzz:a', game: 'zzz', name: 'A', kind: 'character', paths: [
+      { id: 'promotion', label: 'Promotion', steps: [{ label: 'Promotion', cost: { [ids[0]]: 1, [ids[5]]: 1 } }] },
+      { id: 'core', label: 'Core', steps: [{ label: 'Core', cost: { [ids[2]]: 1 } }] },
+    ] };
+    const goal: Goal = { id: 'a', game: 'zzz', entityId: entity.id, ranges: {
+      promotion: { current: 0, target: 1 }, core: { current: 0, target: 1 },
+    } };
+    const inventory = { [ids[0]]: 1, [ids[5]]: 1 };
+    fixture.componentRef.setInput('groups', aggregateMaterialGroups(
+      GAMES, [goal], new Map([[entity.id, entity]]), inventory, [], new Map(), materials,
+    ));
+    fixture.componentRef.setInput('materials', materials);
+    fixture.componentRef.setInput('inventory', inventory);
+    fixture.componentRef.setInput('unresolvedInventory', []);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    for (const id of ids.slice(0, 3)) {
+      expect(root.querySelector(`[aria-label="Owned ${id}"]`)).not.toBeNull();
+    }
+    for (const id of ids.slice(3)) {
+      expect(root.querySelector(`[aria-label="Owned ${id}"]`)).toBeNull();
+    }
+    root.querySelector<HTMLButtonElement>('mat-slide-toggle button[role="switch"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card').length).toBe(6);
+    fixture.destroy();
+  });
+
   it('collapses game groups independently and retains their state when filters hide them', async () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     const groups = GAMES.slice(0, 2).map((game, index) => ({
@@ -154,9 +213,16 @@ describe('planner material display', () => {
     input.dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     expect(root.querySelectorAll('.material-card').length).toBe(1);
-    root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
+    const toggle = root.querySelector<HTMLButtonElement>('mat-slide-toggle button[role="switch"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
     fixture.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(root.querySelectorAll('.material-card').length).toBe(3);
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(root.querySelectorAll('.material-card').length).toBe(1);
     fixture.destroy();
   });
 
@@ -179,7 +245,7 @@ describe('planner material display', () => {
     fixture.destroy();
   });
 
-  it('keeps all WuWa EXP item inputs available when the suggestion changes or is fully covered', () => {
+  it('keeps all WuWa EXP tiers while missing and hides the family when fully covered', () => {
     const fixture = TestBed.createComponent(PlannerMaterialsComponent);
     fixture.componentRef.setInput('groups', [{
       game: GAMES.find((game) => game.id === 'wuwa')!,
@@ -218,18 +284,21 @@ describe('planner material display', () => {
     high.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(document.activeElement).toBe(high);
-    expect(order()).toEqual(originalOrder);
-    expect(inputs().length).toBe(4);
+    expect(inputs().length).toBe(1);
     expect(root.querySelector('.material-section')?.textContent).toContain('Character EXP needed: 1,200');
-    expect(Array.from(root.querySelectorAll('.material-summary')).every((summary) =>
-      summary.textContent?.includes('Missing 0'))).toBeTrue();
     expect(root.querySelector<HTMLInputElement>('[aria-label="Owned Premium Resonance Potion"]')?.value).toBe('1');
-    high.value = '0';
-    high.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(document.activeElement).toBe(high);
-    expect(order()).toEqual(originalOrder);
     high.blur();
+    fixture.detectChanges();
+    expect(inputs().length).toBe(0);
+    const toggle = root.querySelector<HTMLButtonElement>('mat-slide-toggle button[role="switch"]')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(order()).toEqual(originalOrder);
+    const visibleHigh = root.querySelector<HTMLInputElement>('[aria-label="Owned Premium Resonance Potion"]')!;
+    visibleHigh.value = '0';
+    visibleHigh.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    toggle.click();
     fixture.detectChanges();
     expect(order()).toEqual(originalOrder);
     fixture.destroy();
@@ -411,7 +480,7 @@ describe('planner material display', () => {
     expect(ids()).toEqual(expected);
     fixture.componentRef.setInput('inventory', { 'wuwa:43020004': 1 });
     fixture.detectChanges();
-    expect(ids()).toEqual(expected);
+    expect(ids()).toEqual([expected[0], ['wuwa:high', 'wuwa:low'], expected[2]]);
     fixture.destroy();
   });
 

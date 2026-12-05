@@ -1,0 +1,33 @@
+<div class="snooze" role="group" aria-label="Event actions">
+  @if (!expanded()) {
+    <button mat-icon-button type="button" aria-label="Complete event" title="Complete" (click)="complete.emit()">
+      <mat-icon>done</mat-icon>
+    </button>
+    <button mat-icon-button type="button" aria-label="Edit event" title="Edit" (click)="edit.emit()">
+      <mat-icon>edit</mat-icon>
+    </button>
+    <button mat-icon-button type="button" aria-label="Snooze event" title="Snooze" (click)="expanded.set(true)">
+      <mat-icon>schedule</mat-icon>
+    </button>
+  } @else {
+    <button mat-icon-button type="button" class="snooze-button" aria-label="Confirm snooze" title="Snooze" (click)="confirm()">
+      <mat-icon>schedule</mat-icon>
+    </button>
+  <button mat-icon-button type="button" aria-label="Shortest snooze" [disabled]="days() <= 1" (click)="toMin()">
+    <mat-icon>keyboard_double_arrow_left</mat-icon>
+  </button>
+  <button mat-icon-button type="button" aria-label="One day less" [disabled]="days() <= 1" (click)="step(-1)">
+    <mat-icon>chevron_left</mat-icon>
+  </button>
+  <span class="snooze-label" aria-live="polite">{{ remaining() }} <strong>{{ weekday() }}</strong></span>
+  <button mat-icon-button type="button" aria-label="One day more" [disabled]="days() >= maxDays()" (click)="step(1)">
+    <mat-icon>chevron_right</mat-icon>
+  </button>
+  <button mat-icon-button type="button" aria-label="Snooze until event ends" [disabled]="days() >= maxDays()" (click)="toMax()">
+    <mat-icon>keyboard_double_arrow_right</mat-icon>
+  </button>
+    <button mat-icon-button type="button" aria-label="Cancel snooze" (click)="expanded.set(false)">
+      <mat-icon>close</mat-icon>
+    </button>
+  }
+</div>

@@ -40,7 +40,7 @@ describe('planner dialogs', () => {
   let overlay: HTMLElement;
 
   beforeEach(async () => {
-    localStorage.removeItem('planner-view-v1');
+    localStorage.setItem('planner-view-v1', JSON.stringify({ showHiddenEvents: true }));
     const entities = signal(new Map<string, PlannerEntity>());
     await TestBed.configureTestingModule({
       imports: [PlannerComponent],
@@ -390,24 +390,26 @@ describe('planner dialogs', () => {
         refreshedAt: '2026-11-30T00:00:00Z' },
       wuwa: { ...state.wuwa, loading: true },
     }));
+    component.showHiddenEvents.set(true);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     const cards = root.querySelectorAll<HTMLElement>('.event-card');
     expect(cards.length).toBe(2);
     expect(cards[0].textContent).toContain('StarRailAssistant');
-    expect(cards[0].querySelectorAll('button').length).toBe(0);
+    expect(cards[0].querySelector('app-event-snooze')).not.toBeNull();
     expect(cards[1].textContent).toContain('Manual ended');
-    expect(cards[1].querySelectorAll('button').length).toBe(2);
+    expect(cards[1].querySelector('app-event-snooze')).toBeNull();
+    expect(cards[1].querySelectorAll('button').length).toBe(3);
     expect(component.store.exportJson()).not.toContain('Automatic');
     expect(root.querySelector('#events-tab')?.getAttribute('aria-label')).toContain('Manage settings');
-    const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show ended events"]')!;
+    const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show hidden events"]')!;
     toggle.click();
     fixture.detectChanges();
     expect(component.visibleEvents().map((event) => event.name)).toEqual(['Automatic']);
     expect(Array.from(root.querySelectorAll('app-planner-event-summary li'), (item) => item.textContent?.trim()))
-      .toEqual(['1 current', '0 upcoming', '1 ended']);
+      .toEqual(['1 current', '0 upcoming', '1 ended', '0 completed']);
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(JSON.parse(localStorage.getItem('planner-view-v1')!).showEndedEvents).toBeFalse();
+    expect(JSON.parse(localStorage.getItem('planner-view-v1')!).showHiddenEvents).toBeFalse();
     component.filter.set('wuwa');
     fixture.detectChanges();
     expect(component.visibleEvents()).toEqual([]);
@@ -427,7 +429,7 @@ describe('planner dialogs', () => {
     expect(refresh).toHaveBeenCalledWith('endfield');
     fixture.destroy();
     const reopened = TestBed.createComponent(PlannerComponent);
-    expect(reopened.componentInstance.showEndedEvents()).toBeFalse();
+    expect(reopened.componentInstance.showHiddenEvents()).toBeFalse();
     reopened.destroy();
   });
 
@@ -444,14 +446,55 @@ describe('planner dialogs', () => {
     event('upcoming-soon', '2026-12-11T00:00:00Z', '2026-12-30T00:00:00Z');
     event('ended-recent', '2026-12-01T00:00:00Z', '2026-12-09T00:00:00Z');
     event('running-soon', '2026-12-09T00:00:00Z', '2026-12-12T00:00:00Z');
+    component.showHiddenEvents.set(true);
     expect(component.visibleEvents().map((item) => item.name)).toEqual([
       'running-soon', 'running-late', 'upcoming-soon', 'upcoming-late', 'ended-recent', 'ended-old',
     ]);
-    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2 });
-    component.showEndedEvents.set(false);
-    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2 });
+    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2, completed: 0 });
+    component.showHiddenEvents.set(false);
+    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2, completed: 0 });
     component.filter.set('wuwa');
-    expect(component.eventSummary()).toEqual({ current: 0, upcoming: 0, ended: 0 });
+    expect(component.eventSummary()).toEqual({ current: 0, upcoming: 0, ended: 0, completed: 0 });
+    fixture.destroy();
+  });
+
+  it('applies local overrides, snoozes and completion to events', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    component.showHiddenEvents.set(false);
+    component.eventFeed.state.update((state) => ({
+      ...state,
+      zzz: { ...state.zzz, events: [{
+        id: 'feed', game: 'zzz', name: 'Feed', description: 'old',
+        startsAt: '2026-12-09T00:00:00Z', endsAt: '2026-12-20T00:00:00Z',
+        source: 'starrailassistant', category: 'activity',
+      }] },
+    }));
+    for (const id of ['a', 'b']) {
+      component.store.saveEvent({
+        id, game: 'zzz', name: id, description: '',
+        startsAt: '2026-12-09T00:00:00Z', endsAt: '2026-12-20T00:00:00Z', source: 'manual',
+      });
+    }
+    component.store.setEventOverride('feed', { name: 'Fixed', endsAt: '2026-12-25T00:00:00Z' });
+    expect(component.visibleEvents().find((event) => event.id === 'feed'))
+      .toEqual(jasmine.objectContaining({ name: 'Fixed', description: 'old', endsAt: '2026-12-25T00:00:00Z' }));
+    component.store.hideEvent('a', '2026-12-12T00:00:00Z');
+    component.store.completeEvent('b');
+    expect(component.visibleEvents().map((event) => event.id)).toEqual(['feed']);
+    expect(component.eventSummary()).toEqual({ current: 2, upcoming: 0, ended: 0, completed: 1 });
+    component.showHiddenEvents.set(true);
+    const items = component.eventsByGame()[0].events;
+    expect(items.map((item) => item.event.id).sort()).toEqual(['a', 'b', 'feed']);
+    expect(items.find((item) => item.event.id === 'a')?.hiddenUntil).toBeDefined();
+    expect(items.find((item) => item.event.id === 'b')?.completed).toBeTrue();
+    expect(items.find((item) => item.event.id === 'feed')?.edited).toBeTrue();
+    component.showHiddenEvents.set(false);
+    component.now.set(new Date('2026-12-13T00:00:00Z'));
+    expect(component.visibleEvents().map((event) => event.id).sort()).toEqual(['a', 'feed']);
+    component.store.removeEvent('b');
+    expect(component.store.eventCompleted()).toEqual({});
     fixture.destroy();
   });
 
@@ -1117,7 +1160,7 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.detectChanges();
     expect(component.store.goals()[0].ranges['character-level']).toEqual({ current: 0, target: 2 });
-    (fixture.nativeElement.querySelector('.material-filters input[type="checkbox"]') as HTMLInputElement).click();
+    (fixture.nativeElement.querySelector('.material-filters mat-slide-toggle button[role="switch"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     const cards = Array.from(fixture.nativeElement.querySelectorAll('.material-card')) as HTMLElement[];
     expect(cards.filter((card) => card.textContent?.includes('Investigator Log')).length).toBe(3);
@@ -1735,6 +1778,7 @@ describe('planner dialogs', () => {
     fixture.detectChanges();
     expect(component.store.inventory()[ids[0]]).toBe(0);
     expect(component.store.inventory()[ids[1]]).toBe(3);
+    expect(root.querySelectorAll('.material-card').length).toBe(3);
     expect(applyButtons()[0].disabled).toBeFalse();
     applyButtons()[0].click();
     TestBed.tick();
@@ -1746,6 +1790,10 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.detectChanges();
     expect(root.querySelector('[aria-label="Review conversions for Specialty Seal"]')).toBeNull();
+    expect(root.querySelectorAll('.material-card').length).toBe(0);
+    root.querySelector<HTMLButtonElement>('.material-filters mat-slide-toggle button[role="switch"]')!.click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.material-card').length).toBe(3);
     fixture.destroy();
   }));
 
@@ -1893,11 +1941,11 @@ describe('planner dialogs', () => {
     component.store.setInventory('zzz:1', 10);
     fixture.detectChanges();
     expect(root.querySelector('[aria-label="Owned Material"]')).toBeNull();
-    root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
+    root.querySelector<HTMLButtonElement>('.material-filters mat-slide-toggle button[role="switch"]')!.click();
     fixture.detectChanges();
     flushMicrotasks();
     expect(root.querySelector<HTMLInputElement>('[aria-label="Owned Material"]')?.value).toBe('10');
-    root.querySelector<HTMLInputElement>('.material-filters input[type="checkbox"]')!.click();
+    root.querySelector<HTMLButtonElement>('.material-filters mat-slide-toggle button[role="switch"]')!.click();
     component.store.setInventory('zzz:1', 5);
     fixture.detectChanges();
 
@@ -2009,7 +2057,7 @@ describe('planner dialogs', () => {
       'skill:basic': { current: 0, target: 1 },
     });
     fixture.detectChanges();
-    (root.querySelector('.material-filters input[type="checkbox"]') as HTMLInputElement).click();
+    root.querySelector<HTMLButtonElement>('.material-filters mat-slide-toggle button[role="switch"]')!.click();
     fixture.detectChanges();
 
     const group = component.totalsByGame()[0];
