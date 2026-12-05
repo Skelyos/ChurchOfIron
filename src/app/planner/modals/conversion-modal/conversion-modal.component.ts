@@ -1,9 +1,10 @@
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { materialTierBorderColor } from '../../data/material-metadata';
 import { Material } from '../../models/planner.model';
 import { ConversionAction } from '../../services/material-conversion';
 import { PlannerStore } from '../../services/planner-store';
@@ -16,7 +17,7 @@ export interface ConversionModalData {
 
 @Component({
   selector: 'app-conversion-modal',
-  imports: [DecimalPipe, MatButtonModule, MatDialogModule, MatIconModule, MatTooltipModule],
+  imports: [DecimalPipe, NgTemplateOutlet, MatButtonModule, MatDialogModule, MatIconModule, MatTooltipModule],
   templateUrl: './conversion-modal.component.html',
   styleUrls: ['../../planner-common.scss', '../modal-common.scss', './conversion-modal.component.scss'],
 })
@@ -25,6 +26,27 @@ export class ConversionModalComponent {
   readonly store = inject(PlannerStore);
   readonly completed = signal<ReadonlySet<number>>(new Set());
   readonly error = signal('');
+  readonly unavailableIcons = signal(new Set<string>());
+  readonly spriteSheets = signal(new Set<string>());
+
+  icon(id: string): string | undefined {
+    const url = this.data.materials.get(id)?.iconUrl;
+    return url && !this.unavailableIcons().has(url) ? url : undefined;
+  }
+
+  tierColor(id: string): string | undefined {
+    return materialTierBorderColor(this.data.materials.get(id));
+  }
+
+  recordSprite(url: string, image: HTMLImageElement): void {
+    if (image.naturalWidth === 2048 && [512, 1024, 2048].includes(image.naturalHeight)) {
+      this.spriteSheets.update((sheets) => new Set(sheets).add(url));
+    }
+  }
+
+  markIconUnavailable(url: string): void {
+    this.unavailableIcons.update((icons) => new Set(icons).add(url));
+  }
 
   name(id: string): string {
     return this.data.materials.get(id)?.name ?? id;

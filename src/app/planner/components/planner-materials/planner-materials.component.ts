@@ -9,18 +9,14 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { GameId, Inventory, Material } from '../../models/planner.model';
 import { EXPERIENCE_GROUPS, experienceGroup, planExperience } from '../../data/character-experience';
-import { materialSortFamily } from '../../data/material-metadata';
+import { materialSortFamily, materialTierBorderColor } from '../../data/material-metadata';
 import { DecimalPipe } from '@angular/common';
 import { MaterialFilterOption, MaterialGroup, MaterialRow } from './planner-materials.model';
 import { ConversionModalComponent, ConversionModalData } from '../../modals/conversion-modal/conversion-modal.component';
 
 export { MaterialGroup, MaterialRow, MaterialSection } from './planner-materials.model';
 
-const TIER_BORDER_COLORS: Record<GameId, Partial<Record<number, string>>> = {
-  zzz: { 1: '#aeb6c2', 2: '#68aef0', 3: '#ae83e7', 4: '#e8b85b' },
-  wuwa: { 1: '#aeb6c2', 2: '#70c98a', 3: '#68aef0', 4: '#ae83e7', 5: '#e8b85b' },
-  endfield: { 1: '#aeb6c2', 2: '#70c98a', 3: '#68aef0', 4: '#ae83e7', 5: '#e8b85b', 6: '#e8894f' },
-};
+export { materialTierBorderColor } from '../../data/material-metadata';
 
 const TOP_SKILL_ITEMS = new Set(['zzz:100941', 'endfield:item_char_skill_crown']);
 
@@ -28,10 +24,6 @@ const ZZZ_SKILL_CHIP_TYPES: Record<string, string> = {
   '0': 'physical', '1': 'burn', '2': 'freeze', '3': 'shock',
   '5': 'ether', '6': 'windbite', '7': 'lumiflux',
 };
-
-export function materialTierBorderColor(material: Material | undefined): string | undefined {
-  return material?.tier === undefined ? undefined : TIER_BORDER_COLORS[material.game][material.tier];
-}
 
 @Component({
   selector: 'app-planner-materials',

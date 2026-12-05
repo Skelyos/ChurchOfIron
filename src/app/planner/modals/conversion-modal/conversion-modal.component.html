@@ -4,26 +4,50 @@
   <ol class="conversion-list">
     @for (action of data.actions; track $index; let index = $index) {
       <li class="conversion-step">
-        <span>{{ action.fromAmount | number }} {{ name(action.fromId) }} → {{ action.toAmount | number }} {{ name(action.toId) }}</span>
-        <div class="conversion-actions">
-          @if (completed().has(index)) {
-            <span>Applied</span>
-          } @else {
-            <button mat-stroked-button type="button" [disabled]="!!disabledReason(index)" (click)="apply(index)">
-              Apply
-            </button>
-            @if (disabledReason(index); as reason) {
-              <span class="warning-icon" tabindex="0" [matTooltip]="reason" [attr.aria-label]="reason">
-                <mat-icon aria-hidden="true">info</mat-icon>
-              </span>
+        <div class="conversion-step-content">
+          <div class="conversion-materials">
+            <span class="conversion-material">
+              <ng-container *ngTemplateOutlet="materialIcon; context: { $implicit: action.fromId }" />
+              <span>{{ action.fromAmount | number }} {{ name(action.fromId) }}</span>
+            </span>
+            <span aria-label="converts to">→</span>
+            <span class="conversion-material">
+              <ng-container *ngTemplateOutlet="materialIcon; context: { $implicit: action.toId }" />
+              <span>{{ action.toAmount | number }} {{ name(action.toId) }}</span>
+            </span>
+          </div>
+          <div class="conversion-actions">
+            @if (completed().has(index)) {
+              <span class="conversion-applied">Applied</span>
+            } @else {
+              <button mat-stroked-button type="button" [disabled]="!!disabledReason(index)" (click)="apply(index)">
+                Apply
+              </button>
+              @if (disabledReason(index); as reason) {
+                <span class="warning-icon" tabindex="0" [matTooltip]="reason" [attr.aria-label]="reason">
+                  <mat-icon aria-hidden="true">info</mat-icon>
+                </span>
+              }
             }
-          }
+          </div>
         </div>
       </li>
     }
   </ol>
   @if (error()) { <p class="error-message" role="alert">{{ error() }}</p> }
 </mat-dialog-content>
+<ng-template #materialIcon let-id>
+  <span class="conversion-icon" [class.tier-border]="tierColor(id) !== undefined"
+    [style.border-color]="tierColor(id)" aria-hidden="true">
+    @if (icon(id); as url) {
+      <img #image [src]="url" alt="" [class.sprite-sheet]="spriteSheets().has(url)"
+        (load)="data.materials.get(id)?.iconSprite && recordSprite(url, image)"
+        (error)="markIconUnavailable(url)" />
+    } @else {
+      <span>No icon</span>
+    }
+  </span>
+</ng-template>
 <mat-dialog-actions class="dialog-actions">
   <button mat-button type="button" mat-dialog-close>Close</button>
 </mat-dialog-actions>

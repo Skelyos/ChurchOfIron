@@ -1680,7 +1680,10 @@ describe('planner dialogs', () => {
       id: 'promotion', label: 'Promotion', steps: [{ label: 'First', cost: { [ids[2]]: 1 } }],
     }] };
     component.catalog.entities.set(new Map([[alpha.id, alpha]]));
-    component.catalog.materials.set(new Map(ids.map((id, index) => [id, { id, game: 'zzz', name: names[index] }])));
+    component.catalog.materials.set(new Map(ids.map((id, index) => [id, {
+      id, game: 'zzz', name: names[index], tier: index + 1,
+      ...(index < 2 ? { iconUrl: `https://static.nanoka.cc/assets/zzz/seal${index}.webp` } : {}),
+    }])));
     component.store.addGoal(alpha, { promotion: { current: 0, target: 1 } });
     component.store.setInventory(ids[0], 9);
     component.activeTab.set('materials');
@@ -1694,11 +1697,28 @@ describe('planner dialogs', () => {
     tick(500);
     fixture.detectChanges();
     const modal = overlay.querySelector<HTMLElement>('app-conversion-modal')!;
-    expect(modal.textContent).toContain('9 Basic Seal → 3 Advanced Seal');
-    expect(modal.textContent).toContain('3 Advanced Seal → 1 Specialty Seal');
+    const steps = modal.querySelectorAll<HTMLElement>('.conversion-step');
+    expect(steps[0].textContent).toContain('9 Basic Seal');
+    expect(steps[0].textContent).toContain('3 Advanced Seal');
+    expect(steps[1].textContent).toContain('1 Specialty Seal');
+    const icons = steps[0].querySelectorAll<HTMLElement>('.conversion-icon');
+    expect(icons[0].querySelector('img')?.getAttribute('src')).toContain('seal0.webp');
+    expect(icons[1].querySelector('img')?.getAttribute('src')).toContain('seal1.webp');
+    expect(icons[0].style.borderColor).toBe('rgb(174, 182, 194)');
+    expect(icons[1].style.borderColor).toBe('rgb(104, 174, 240)');
+    expect(steps[1].querySelectorAll('.conversion-icon')[1].textContent).toContain('No icon');
+    icons[0].querySelector('img')!.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(icons[0].textContent).toContain('No icon');
     const applyButtons = () => Array.from(modal.querySelectorAll<HTMLButtonElement>('button'))
       .filter((item) => item.textContent?.trim() === 'Apply');
     expect(applyButtons().length).toBe(2);
+    const firstButton = applyButtons()[0].getBoundingClientRect();
+    const secondButton = applyButtons()[1].getBoundingClientRect();
+    const firstMaterials = steps[0].querySelector<HTMLElement>('.conversion-materials')!.getBoundingClientRect();
+    expect(firstButton.left).toBe(secondButton.left);
+    expect(firstButton.top + firstButton.height / 2)
+      .toBeCloseTo(firstMaterials.top + firstMaterials.height / 2, 1);
     expect(applyButtons()[0].disabled).toBeFalse();
     expect(applyButtons()[1].disabled).toBeTrue();
     expect(modal.querySelector('[aria-label="Apply prerequisite step 1 first."]')).not.toBeNull();
