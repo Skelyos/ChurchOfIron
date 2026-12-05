@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { EventSnoozeComponent, endOfServerDay, maxSnoozeDays, snoozeTarget } from './event-snooze.component';
+import { EventActionsComponent, endOfServerDay, maxSnoozeDays, snoozeTarget } from './event-actions.component';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -17,7 +17,7 @@ describe('event snooze', () => {
   });
 
   it('steps by day, jumps to the limits and emits the target', () => {
-    const fixture = TestBed.createComponent(EventSnoozeComponent);
+    const fixture = TestBed.createComponent(EventActionsComponent);
     fixture.componentRef.setInput('now', new Date('2026-12-10T00:00:00Z'));
     fixture.componentRef.setInput('endsAt', '2026-12-13T12:00:00Z');
     const component = fixture.componentInstance;
@@ -39,7 +39,7 @@ describe('event snooze', () => {
   });
 
   it('starts collapsed with complete and snooze icons, expanding on snooze', () => {
-    const fixture = TestBed.createComponent(EventSnoozeComponent);
+    const fixture = TestBed.createComponent(EventActionsComponent);
     fixture.componentRef.setInput('now', new Date('2026-12-10T00:00:00Z'));
     fixture.componentRef.setInput('endsAt', '2026-12-13T12:00:00Z');
     fixture.detectChanges();
@@ -61,7 +61,7 @@ describe('event snooze', () => {
   });
 
   it('keeps the optional delete action at the end of the group, including when snoozing', () => {
-    const fixture = TestBed.createComponent(EventSnoozeComponent);
+    const fixture = TestBed.createComponent(EventActionsComponent);
     fixture.componentRef.setInput('now', new Date('2026-12-10T00:00:00Z'));
     fixture.componentRef.setInput('endsAt', '2026-12-13T12:00:00Z');
     fixture.detectChanges();

@@ -116,6 +116,7 @@
       <app-planner-event-summary [summary]="eventSummary()" />
       <p class="muted">Automatic event times follow each game's selected server (Manage settings; Asia by default).</p>
       <app-planner-events [groups]="eventsByGame()" [gameTitles]="gameTitles()" [now]="now()"
+        [expandedEvents]="expandedEvents()" (toggleExpansion)="toggleEventExpansion($event)"
         (edit)="openEventsDialog($event)" (remove)="deleteEvent($event)"
         (snooze)="snoozeEvent($event.event, $event.until)" (unhide)="unhideEvent($event)"
         (complete)="completeEvent($event)" (uncomplete)="uncompleteEvent($event)" />

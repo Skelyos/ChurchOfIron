@@ -1,15 +1,15 @@
 <div class="snooze" role="group" aria-label="Event actions">
-  @if (active() && !expanded()) {
-    <button mat-icon-button type="button" aria-label="Complete event" title="Complete" (click)="complete.emit()">
-      <mat-icon>done</mat-icon>
+  @if (hidden()) {
+    <button mat-icon-button type="button" aria-label="Unhide event" title="Unhide" (click)="unhide.emit()">
+      <mat-icon>visibility</mat-icon>
     </button>
-    <button mat-icon-button type="button" aria-label="Edit event" title="Edit" (click)="edit.emit()">
-      <mat-icon>edit</mat-icon>
+  }
+  @if (completed()) {
+    <button mat-icon-button type="button" aria-label="Restore event" title="Restore" (click)="restore.emit()">
+      <mat-icon>restore</mat-icon>
     </button>
-    <button mat-icon-button type="button" aria-label="Snooze event" title="Snooze" (click)="expanded.set(true)">
-      <mat-icon>schedule</mat-icon>
-    </button>
-  } @else if (active()) {
+  }
+  @if (active() && expanded()) {
     <button mat-icon-button type="button" class="snooze-button" aria-label="Confirm snooze" title="Snooze" (click)="confirm()">
       <mat-icon>schedule</mat-icon>
     </button>
@@ -29,6 +29,22 @@
     <button mat-icon-button type="button" aria-label="Cancel snooze" (click)="expanded.set(false)">
       <mat-icon>close</mat-icon>
     </button>
+  } @else if (!ended()) {
+    @if (!completed() && (active() || hidden())) {
+      <button mat-icon-button type="button" aria-label="Complete event" title="Complete" (click)="complete.emit()">
+        <mat-icon>done</mat-icon>
+      </button>
+    }
+    @if (active() || hidden() || completed()) {
+      <button mat-icon-button type="button" aria-label="Edit event" title="Edit" (click)="edit.emit()">
+        <mat-icon>edit</mat-icon>
+      </button>
+    }
+    @if (active()) {
+      <button mat-icon-button type="button" aria-label="Snooze event" title="Snooze" (click)="expanded.set(true)">
+        <mat-icon>schedule</mat-icon>
+      </button>
+    }
   }
   @if (canDelete()) {
     <button mat-icon-button type="button" class="delete-button" aria-label="Delete event" title="Delete" (click)="remove.emit()">

@@ -396,11 +396,11 @@ describe('planner dialogs', () => {
     const root = fixture.nativeElement as HTMLElement;
     const cards = root.querySelectorAll<HTMLElement>('.event-card');
     expect(cards.length).toBe(2);
-    expect(cards[0].textContent).toContain('StarRailAssistant');
-    expect(cards[0].querySelector('app-event-snooze')).not.toBeNull();
+    expect(cards[0].textContent).not.toContain('StarRailAssistant');
+    expect(cards[0].querySelector('app-event-actions')).not.toBeNull();
     expect(cards[1].textContent).toContain('Manual ended');
-    expect(cards[1].querySelector('app-event-snooze [aria-label="Delete event"]')).not.toBeNull();
-    expect(cards[1].querySelectorAll('button').length).toBe(3);
+    expect(cards[1].querySelector('app-event-actions [aria-label="Delete event"]')).not.toBeNull();
+    expect(cards[1].querySelectorAll('.event-actions button').length).toBe(1);
     expect(component.store.exportJson()).not.toContain('Automatic');
     expect(root.querySelector('#events-tab')?.getAttribute('aria-label')).toContain('Manage settings');
     const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show hidden events"]')!;
@@ -521,16 +521,16 @@ describe('planner dialogs', () => {
     const root = fixture.nativeElement as HTMLElement;
     for (const [id, otherActions] of [
       ['active', ['Complete event', 'Edit event', 'Snooze event']],
-      ['hidden', ['Unhide', 'Complete', 'Edit']],
-      ['completed', ['Restore', 'Edit']],
-      ['ended', ['Complete', 'Edit']],
+      ['hidden', ['Unhide event', 'Complete event', 'Edit event']],
+      ['completed', ['Restore event', 'Edit event']],
+      ['ended', []],
     ] as const) {
       const card = Array.from(root.querySelectorAll<HTMLElement>('.event-card'))
-        .find((item) => item.querySelector('h4')?.textContent?.trim() === id)!;
+        .find((item) => item.querySelector('.event-name')?.textContent?.trim() === id)!;
       const buttons = Array.from(card.querySelectorAll<HTMLButtonElement>('.event-actions button'));
       expect(buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim()))
         .toEqual([...otherActions, 'Delete event']);
-      expect(buttons[buttons.length - 1].closest('app-event-snooze')).not.toBeNull();
+      expect(buttons[buttons.length - 1].closest('app-event-actions')).not.toBeNull();
       buttons[buttons.length - 1].click();
       tick(500);
       fixture.detectChanges();
@@ -557,6 +557,54 @@ describe('planner dialogs', () => {
     expect(component.store.events()).toEqual([]);
     fixture.destroy();
   }));
+
+  it('uses compact state actions and hides complete and edit for ended events', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    component.showHiddenEvents.set(true);
+    for (const id of ['hidden', 'completed', 'both', 'ended-completed']) {
+      component.store.saveEvent({
+        id, game: 'zzz', name: id, description: '', source: 'manual',
+        startsAt: '2026-12-01T00:00:00Z',
+        endsAt: id === 'ended-completed' ? '2026-12-09T00:00:00Z' : '2026-12-20T00:00:00Z',
+      });
+    }
+    component.store.hideEvent('hidden', '2026-12-12T00:00:00Z');
+    component.store.hideEvent('both', '2026-12-12T00:00:00Z');
+    for (const id of ['completed', 'both', 'ended-completed']) component.store.completeEvent(id);
+    component.eventFeed.state.update((state) => ({ ...state, zzz: { ...state.zzz, events: [{
+      id: 'ended-feed', game: 'zzz', name: 'ended-feed', description: '', source: 'starrailassistant',
+      category: 'activity', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-09T00:00:00Z',
+    }] } }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const card = (name: string) => Array.from(root.querySelectorAll<HTMLElement>('.event-card'))
+      .find((element) => element.querySelector('.event-name')?.textContent?.trim() === name)!;
+    const actions = (name: string) => Array.from(card(name).querySelectorAll<HTMLButtonElement>('.event-actions button'))
+      .map((button) => button.getAttribute('aria-label'));
+    expect(actions('hidden')).toEqual(['Unhide event', 'Complete event', 'Edit event', 'Delete event']);
+    expect(actions('completed')).toEqual(['Restore event', 'Edit event', 'Delete event']);
+    expect(actions('both')).toEqual(['Unhide event', 'Restore event', 'Edit event', 'Delete event']);
+    expect(actions('ended-completed')).toEqual(['Restore event', 'Delete event']);
+    expect(actions('ended-feed')).toEqual([]);
+    expect(card('ended-feed').querySelector('.event-actions')).toBeNull();
+    expect(card('hidden').querySelectorAll('.snooze button').length).toBe(4);
+    const complete = spyOn(component, 'completeEvent');
+    const edit = spyOn(component, 'openEventsDialog');
+    card('hidden').querySelector<HTMLButtonElement>('[aria-label="Complete event"]')!.click();
+    card('completed').querySelector<HTMLButtonElement>('[aria-label="Edit event"]')!.click();
+    expect(complete).toHaveBeenCalledWith(jasmine.objectContaining({ id: 'hidden' }));
+    expect(edit).toHaveBeenCalledWith(jasmine.objectContaining({ id: 'completed' }));
+    card('hidden').querySelector<HTMLButtonElement>('[aria-label="Unhide event"]')!.click();
+    card('both').querySelector<HTMLButtonElement>('[aria-label="Restore event"]')!.click();
+    fixture.detectChanges();
+    expect(component.store.eventHidden()['hidden']).toBeUndefined();
+    expect(component.store.eventCompleted()['both']).toBeUndefined();
+    expect(component.store.eventHidden()['both']).toBeDefined();
+    expect(card('both').querySelector('.event-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    fixture.destroy();
+  });
 
   it('resets an edited automatic event only from its edit dialog', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
@@ -607,10 +655,20 @@ describe('planner dialogs', () => {
     component.activeTab.set('events');
     fixture.detectChanges();
     const events = fixture.nativeElement.querySelector('app-planner-events') as HTMLElement;
+    expect(events.querySelector('.event-cover')).toBeNull();
+    const wuwaCard = Array.from(events.querySelectorAll<HTMLElement>('.event-card'))
+      .find((card) => card.querySelector('.event-name')?.textContent?.trim() === 'WuWa event')!;
+    wuwaCard.querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
     const cover = events.querySelector<HTMLImageElement>('.event-cover')!;
     expect(cover.getAttribute('src')).toBe('https://example.com/wuwa.png');
     expect(events.querySelectorAll('.event-cover').length).toBe(1);
-    cover.dispatchEvent(new Event('error'));
+    wuwaCard.querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
+    expect(events.querySelector('.event-cover')).toBeNull();
+    wuwaCard.querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
+    events.querySelector<HTMLImageElement>('.event-cover')!.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(events.querySelector('.event-cover')).toBeNull();
     let headings = Array.from(events.querySelectorAll('h3'));
@@ -626,6 +684,91 @@ describe('planner dialogs', () => {
     expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Wuthering Waves']);
     expect(events.textContent).toContain('WuWa event');
     expect(events.textContent).not.toContain('ZZZ event');
+    fixture.destroy();
+  });
+
+  it('remembers independent card expansion without toggling when event actions are used', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-01T12:00:00Z'));
+    for (const id of ['one', 'two']) {
+      component.store.saveEvent({
+        id, game: 'zzz', name: id, description: `Details for ${id}`, source: 'manual',
+        startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-03T00:00:00Z',
+      });
+    }
+    component.activeTab.set('events');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const cards = root.querySelectorAll<HTMLElement>('.event-card');
+    const first = cards[0].querySelector<HTMLButtonElement>('.event-toggle')!;
+    const second = cards[1].querySelector<HTMLButtonElement>('.event-toggle')!;
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    const headerBounds = first.getBoundingClientRect();
+    const actionBounds = cards[0].querySelector('.event-actions')!.getBoundingClientRect();
+    expect(actionBounds.left).toBeGreaterThanOrEqual(headerBounds.right);
+    expect(actionBounds.top).toBeLessThan(headerBounds.bottom);
+    expect(cards[0].textContent).not.toContain('Details for one');
+    expect(cards[0].textContent).not.toContain('Manual');
+    cards[0].style.width = '280px';
+    cards[0].querySelector<HTMLButtonElement>('[aria-label="Snooze event"]')!.click();
+    fixture.detectChanges();
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    expect(cards[0].scrollWidth).toBeLessThanOrEqual(cards[0].clientWidth);
+    cards[0].querySelector<HTMLButtonElement>('[aria-label="Cancel snooze"]')!.click();
+    cards[0].style.width = '';
+    fixture.detectChanges();
+    first.click();
+    fixture.detectChanges();
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(second.getAttribute('aria-expanded')).toBe('false');
+    expect(cards[0].textContent).toContain('Details for one');
+    expect(cards[0].textContent).toContain('Manual');
+    cards[0].querySelector<HTMLButtonElement>('[aria-label="Snooze event"]')!.click();
+    fixture.detectChanges();
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(cards[0].querySelector('[aria-label="Confirm snooze"]')).not.toBeNull();
+    component.filter.set('wuwa');
+    fixture.detectChanges();
+    component.filter.set('all');
+    fixture.detectChanges();
+    expect(root.querySelector('.event-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    fixture.destroy();
+
+    const reopened = TestBed.createComponent(PlannerComponent);
+    reopened.detectChanges();
+    const toggles = (reopened.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.event-toggle');
+    expect(toggles[0].getAttribute('aria-expanded')).toBe('true');
+    expect(toggles[1].getAttribute('aria-expanded')).toBe('false');
+    toggles[0].click();
+    reopened.detectChanges();
+    expect(toggles[0].getAttribute('aria-expanded')).toBe('false');
+    reopened.destroy();
+    const collapsed = TestBed.createComponent(PlannerComponent);
+    collapsed.detectChanges();
+    expect((collapsed.nativeElement as HTMLElement).querySelector('.event-toggle')?.getAttribute('aria-expanded'))
+      .toBe('false');
+    collapsed.destroy();
+  });
+
+  it('defaults the next recurring occurrence to collapsed', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-01T01:00:00Z'));
+    component.store.saveEvent({
+      id: 'series-expansion', game: 'zzz', name: 'Daily', description: 'Daily details', source: 'manual',
+      timeBasis: 'server', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-01T02:00:00Z',
+      recurrence: { frequency: 'daily', end: { type: 'count', count: 2 } },
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.event-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    component.now.set(new Date('2026-12-01T02:00:00Z'));
+    fixture.detectChanges();
+    expect(root.querySelector('.event-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    expect(root.querySelector('.event-card')?.textContent).not.toContain('Daily details');
     fixture.destroy();
   });
 
@@ -1409,6 +1552,7 @@ describe('planner dialogs', () => {
   it('saves server times and displays filtered events with edit and delete controls', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
+    component.now.set(new Date('2026-07-19T00:00:00Z'));
     component.filter.set('wuwa');
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add custom event');
@@ -1441,8 +1585,10 @@ describe('planner dialogs', () => {
     fixture.detectChanges();
     const eventCard: HTMLElement = fixture.nativeElement.querySelector('.event-card');
     expect(eventCard.textContent).toContain('Event');
+    eventCard.querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
     expect(eventCard.textContent).toContain(serverEventDate(event.startsAt, 8));
-    clickText(eventCard, 'Edit');
+    eventCard.querySelector<HTMLButtonElement>('[aria-label="Edit event"]')!.click();
     tick(500);
     fixture.detectChanges();
     checkKeepOpen();
@@ -1507,6 +1653,7 @@ describe('planner dialogs', () => {
   it('closes the event dialog after a successful save by default, but not on validation errors', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
+    component.now.set(new Date('2026-07-19T00:00:00Z'));
     fixture.detectChanges();
     clickText(fixture.nativeElement, 'Add custom event');
     tick(500);
@@ -1525,7 +1672,7 @@ describe('planner dialogs', () => {
     expect(overlay.querySelector('[role="dialog"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('.event-card')?.textContent).toContain('New event');
     expect(fixture.nativeElement.textContent).toContain('Event saved.');
-    clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.event-card [aria-label="Edit event"]')!.click();
     tick(500);
     fixture.detectChanges();
     eventsModal().eventDraft.name = 'Updated event';
@@ -1605,13 +1752,14 @@ describe('planner dialogs', () => {
   it('preserves existing event instants and displays them in server time when editing', fakeAsync(() => {
     const fixture = TestBed.createComponent(PlannerComponent);
     const component = fixture.componentInstance;
+    component.now.set(new Date('2026-07-19T00:00:00Z'));
     component.store.saveEvent({
       id: 'existing', game: 'zzz', name: 'Existing', description: '',
       startsAt: '2026-07-19T12:15:01.250+02:00', endsAt: '2026-07-19T13:15:01.250+02:00',
       source: 'manual',
     });
     fixture.detectChanges();
-    clickText(fixture.nativeElement.querySelector('.event-card'), 'Edit');
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.event-card [aria-label="Edit event"]')!.click();
     tick(500);
     fixture.detectChanges();
     expect(eventsModal().eventDraft.startsAt).toBe(serverEventInput('2026-07-19T10:15:01.250Z', 8));
@@ -1940,6 +2088,8 @@ describe('planner dialogs', () => {
     expect(events.find((item) => item.id === 'custom')?.startsAt).toBe('2026-12-02T19:00:00.000Z');
     expect(events.find((item) => item.id === 'feed')?.startsAt).toBe('2026-12-02T19:00:00.000Z');
     expect(events.find((item) => item.id === 'legacy')?.startsAt).toBe(base.startsAt);
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.event-toggle')!.click();
+    fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).querySelector('.event-countdown')?.textContent)
       .toContain('Europe (UTC+1)');
     fixture.destroy();

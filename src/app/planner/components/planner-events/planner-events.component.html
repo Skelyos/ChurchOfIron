@@ -1,57 +1,56 @@
 @for (group of groups(); track group.game.id) {
   <h3>{{ gameTitles().get(group.game.id) ?? group.game.name }}</h3>
   @for (item of group.events; track item.event.source + ':' + item.event.id) {
-    <mat-card appearance="outlined" class="detail-card event-card">
+    @let key = eventKey(item.event);
+    @let expanded = expandedEvents().has(key);
+    <mat-card appearance="outlined" class="detail-card event-card" [class.event-card-collapsed]="!expanded">
       <mat-card-content>
         <div class="event-card-heading">
-          <div>
-            <h4>{{ item.event.name }}</h4>
-          </div>
-          <div class="event-chips">
-            <span class="event-chip">{{ item.event.source === 'manual' ? 'Manual' : 'StarRailAssistant' }}
-              @if (item.event.source === 'starrailassistant' && item.event.category === 'banner') { · Banner }
-              @if (item.event.source === 'manual' && item.event.recurrence) { · Repeats {{ item.event.recurrence.frequency }} }
-            </span>
-            @if (item.completed || item.hiddenUntil || item.edited) {
-              @if (item.completed) { <span class="event-chip event-chip-completed">Completed</span> }
-              @if (item.hiddenUntil) { <span class="event-chip">Hidden until {{ item.hiddenUntil }}</span> }
-              @if (item.edited) { <span class="event-chip">Edited</span> }
-            }
-            <span class="event-countdown">{{ item.countdown }} - {{ item.serverLabel }}</span>
-          </div>
+          <h4>
+            <button type="button" class="event-toggle" [attr.aria-expanded]="expanded"
+              (click)="toggleExpansion.emit(key)">
+              <span class="event-toggle-indicator" aria-hidden="true">{{ expanded ? '▼' : '▶' }}</span>
+              <span class="event-name">{{ item.event.name }}</span>
+              <span class="event-chips">
+                @if (expanded) {
+                  <span class="event-chip">{{ item.event.source === 'manual' ? 'Manual' : 'StarRailAssistant' }}
+                    @if (item.event.source === 'starrailassistant' && item.event.category === 'banner') { · Banner }
+                    @if (item.event.source === 'manual' && item.event.recurrence) { · Repeats {{ item.event.recurrence.frequency }} }
+                  </span>
+                }
+                @if (item.completed) { <span class="event-chip event-chip-completed">Completed</span> }
+                @if (item.hiddenUntil) { <span class="event-chip">Hidden until {{ item.hiddenUntil }}</span> }
+                @if (item.edited) { <span class="event-chip">Edited</span> }
+                <span class="event-countdown">{{ item.countdown }}@if (expanded) { - {{ item.serverLabel }} }</span>
+              </span>
+            </button>
+          </h4>
         </div>
-        <div class="event-body">
-          <div class="event-details">
-            <p class="event-date">{{ item.start }} – {{ item.end }}</p>
-            @if (item.event.description) {
-              <p class="event-description">{{ item.event.description }}</p>
+        @if (expanded) {
+          <div class="event-body">
+            <div class="event-details">
+              <p class="event-date">{{ item.start }} – {{ item.end }}</p>
+              @if (item.event.description) {
+                <p class="event-description">{{ item.event.description }}</p>
+              }
+            </div>
+            @if (coverFor(item.event); as cover) {
+              <img class="event-cover" [src]="cover" alt="" loading="lazy" referrerpolicy="no-referrer"
+                (error)="markCoverUnavailable(cover)" />
             }
           </div>
-          @if (coverFor(item.event); as cover) {
-            <img class="event-cover" [src]="cover" alt="" loading="lazy" referrerpolicy="no-referrer"
-              (error)="markCoverUnavailable(cover)" />
-          }
-        </div>
+        }
       </mat-card-content>
-      <mat-card-actions align="end" class="event-actions">
-        @if (item.hiddenUntil) {
-          <button mat-button type="button" (click)="unhide.emit(item.event)">Unhide</button>
-        }
-        @if (item.completed) {
-          <button mat-button type="button" (click)="uncomplete.emit(item.event)">Restore</button>
-        } @else if (item.hiddenUntil || item.ended) {
-          <button mat-button type="button" (click)="complete.emit(item.event)">Complete</button>
-        }
-        @if (item.completed || item.hiddenUntil || item.ended) {
-          <button mat-button type="button" (click)="edit.emit(item.event)">Edit</button>
-        }
-        @if ((!item.completed && !item.hiddenUntil && !item.ended) || item.event.source === 'manual') {
-          <app-event-snooze [endsAt]="item.event.endsAt" [now]="now()" [offsetHours]="item.serverOffset"
+      @if (!item.ended || item.completed || item.hiddenUntil || item.event.source === 'manual') {
+        <mat-card-actions align="end" class="event-actions">
+          <app-event-actions [endsAt]="item.event.endsAt" [now]="now()" [offsetHours]="item.serverOffset"
             [active]="!item.completed && !item.hiddenUntil && !item.ended" [canDelete]="item.event.source === 'manual'"
+            [hidden]="!!item.hiddenUntil" [completed]="item.completed" [ended]="item.ended"
             (snooze)="snooze.emit({ event: item.event, until: $event })" (complete)="complete.emit(item.event)"
+            (unhide)="unhide.emit(item.event)" (restore)="uncomplete.emit(item.event)"
             (edit)="edit.emit(item.event)" (remove)="remove.emit(item.event.id)" />
-        }
-      </mat-card-actions>
+        </mat-card-actions>
+      }
     </mat-card>
   } @empty {
     <p class="empty-state">No events for {{ group.game.name }}.</p>

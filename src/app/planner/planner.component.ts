@@ -61,11 +61,12 @@ interface PlannerView {
   zzzDataMode: ZzzDataMode;
   showHiddenEvents: boolean;
   calendarWeekStart: number | null;
+  expandedEvents: string[];
 }
 
 function loadView(): PlannerView {
   const view: PlannerView = { filter: 'all', tab: 'goals', overviewOpen: false, zzzDataMode: 'live',
-    showHiddenEvents: false, calendarWeekStart: null };
+    showHiddenEvents: false, calendarWeekStart: null, expandedEvents: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
     if (saved.filter === 'all' || GAMES.some((game) => game.id === saved.filter)) view.filter = saved.filter;
@@ -73,10 +74,15 @@ function loadView(): PlannerView {
     if (typeof saved.overviewOpen === 'boolean') view.overviewOpen = saved.overviewOpen;
     if (saved.zzzDataMode === 'live' || saved.zzzDataMode === 'beta') view.zzzDataMode = saved.zzzDataMode;
     if (typeof saved.showHiddenEvents === 'boolean') view.showHiddenEvents = saved.showHiddenEvents;
+    if (Array.isArray(saved.expandedEvents) && saved.expandedEvents.every((key: unknown) => typeof key === 'string')) {
+      view.expandedEvents = saved.expandedEvents;
+    } else if (saved.expandedEvents !== undefined) {
+      console.error('Invalid saved event expansion preferences.');
+    }
     if (Number.isInteger(saved.calendarWeekStart) && saved.calendarWeekStart >= 0 && saved.calendarWeekStart <= 6) {
       view.calendarWeekStart = saved.calendarWeekStart;
     }
-  } catch { /* ignore unreadable preferences */ }
+  } catch (error) { console.error('Unable to load planner view preferences.', error); }
   return view;
 }
 
@@ -119,6 +125,7 @@ export class PlannerComponent {
   readonly zzzDataMode = signal<ZzzDataMode>(this.savedView.zzzDataMode);
   readonly showHiddenEvents = signal(this.savedView.showHiddenEvents);
   readonly calendarWeekStart = signal(this.savedView.calendarWeekStart);
+  readonly expandedEvents = signal<ReadonlySet<string>>(new Set(this.savedView.expandedEvents));
   readonly weekDays = WEEK_DAYS;
   readonly now = signal(new Date());
   readonly eventNotice = signal('');
@@ -369,12 +376,22 @@ export class PlannerComponent {
     tabList?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   }
 
+  toggleEventExpansion(key: string): void {
+    this.expandedEvents.update((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   constructor() {
     effect(() => {
       const view: PlannerView = { filter: this.filter(), tab: this.activeTab(), overviewOpen: this.overviewOpen(),
         zzzDataMode: this.zzzDataMode(), showHiddenEvents: this.showHiddenEvents(),
-        calendarWeekStart: this.calendarWeekStart() };
-      try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* storage unavailable */ }
+        calendarWeekStart: this.calendarWeekStart(), expandedEvents: [...this.expandedEvents()] };
+      try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); }
+      catch (error) { console.error('Unable to save planner view preferences.', error); }
     });
     effect(() => {
       const state = this.gameData();

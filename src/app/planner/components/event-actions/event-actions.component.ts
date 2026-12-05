@@ -23,20 +23,25 @@ export function snoozeTarget(now: number, endsAt: number, days: number, offsetHo
 }
 
 @Component({
-  selector: 'app-event-snooze',
+  selector: 'app-event-actions',
   imports: [MatButtonModule, MatIconModule],
-  templateUrl: './event-snooze.component.html',
-  styleUrl: './event-snooze.component.scss',
+  templateUrl: './event-actions.component.html',
+  styleUrl: './event-actions.component.scss',
 })
-export class EventSnoozeComponent {
+export class EventActionsComponent {
   readonly endsAt = input.required<string>();
   readonly now = input.required<Date>();
   /** UTC offset of the game server whose day end the snooze targets. */
   readonly offsetHours = input(8);
   readonly active = input(true);
+  readonly hidden = input(false);
+  readonly completed = input(false);
+  readonly ended = input(false);
   readonly canDelete = input(false);
   readonly snooze = output<string>();
   readonly complete = output<void>();
+  readonly unhide = output<void>();
+  readonly restore = output<void>();
   readonly edit = output<void>();
   readonly remove = output<void>();
   readonly expanded = signal(false);
