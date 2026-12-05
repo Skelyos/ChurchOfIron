@@ -104,7 +104,7 @@
     <app-planner-panel class="events-card" heading="Events" subtitle="Times shown in the selected game server time.">
       <button panel-actions mat-icon-button type="button" aria-label="Show hidden events"
         [attr.aria-pressed]="showHiddenEvents()"
-        [attr.title]="showHiddenEvents() ? 'Hide ended, snoozed and completed events' : 'Show ended, snoozed and completed events'"
+        [attr.title]="showHiddenEvents() ? 'Hide upcoming, ended, snoozed and completed events' : 'Show upcoming, ended, snoozed and completed events'"
         (click)="showHiddenEvents.set(!showHiddenEvents())">
         <mat-icon>{{ showHiddenEvents() ? 'visibility' : 'visibility_off' }}</mat-icon>
       </button>

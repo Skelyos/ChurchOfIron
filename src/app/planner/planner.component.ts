@@ -270,7 +270,8 @@ export class PlannerComponent {
   });
 
   readonly visibleEvents = computed(() => this.filteredEvents()
-    .filter((event) => this.showHiddenEvents() || (Date.parse(event.endsAt) > this.now().getTime() &&
+    .filter((event) => this.showHiddenEvents() || (Date.parse(event.startsAt) <= this.now().getTime() &&
+      Date.parse(event.endsAt) > this.now().getTime() &&
       !this.isCompleted(event) && !this.hiddenUntil(event)))
     .sort((a, b) => this.eventOrder(a) - this.eventOrder(b) || this.eventSortTime(a) - this.eventSortTime(b)));
 

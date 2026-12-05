@@ -453,9 +453,37 @@ describe('planner dialogs', () => {
     ]);
     expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2, completed: 0 });
     component.showHiddenEvents.set(false);
+    expect(component.visibleEvents().map((item) => item.name)).toEqual(['running-soon', 'running-late']);
     expect(component.eventSummary()).toEqual({ current: 2, upcoming: 2, ended: 2, completed: 0 });
     component.filter.set('wuwa');
     expect(component.eventSummary()).toEqual({ current: 0, upcoming: 0, ended: 0, completed: 0 });
+    fixture.destroy();
+  });
+
+  it('shows upcoming events only when requested or once their start time is reached', () => {
+    const fixture = TestBed.createComponent(PlannerComponent);
+    const component = fixture.componentInstance;
+    component.now.set(new Date('2026-12-10T00:00:00Z'));
+    component.showHiddenEvents.set(false);
+    component.store.saveEvent({
+      id: 'upcoming', game: 'zzz', name: 'Upcoming', description: '', source: 'manual',
+      startsAt: '2026-12-10T00:01:00Z', endsAt: '2026-12-11T00:00:00Z',
+    });
+    component.activeTab.set('events');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const toggle = root.querySelector<HTMLButtonElement>('[aria-label="Show hidden events"]')!;
+    expect(toggle.title).toContain('upcoming');
+    expect(root.querySelector('.event-card')).toBeNull();
+    expect(component.eventSummary().upcoming).toBe(1);
+    toggle.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.event-card')?.textContent).toContain('Upcoming');
+    toggle.click();
+    component.now.set(new Date('2026-12-10T00:01:00Z'));
+    fixture.detectChanges();
+    expect(root.querySelector('.event-card')?.textContent).toContain('Upcoming');
+    expect(component.eventSummary()).toEqual({ current: 1, upcoming: 0, ended: 0, completed: 0 });
     fixture.destroy();
   });
 
@@ -577,6 +605,7 @@ describe('planner dialogs', () => {
       id: 'ended-feed', game: 'zzz', name: 'ended-feed', description: '', source: 'starrailassistant',
       category: 'activity', startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-09T00:00:00Z',
     }] } }));
+    component.activeTab.set('events');
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     const card = (name: string) => Array.from(root.querySelectorAll<HTMLElement>('.event-card'))
@@ -589,6 +618,9 @@ describe('planner dialogs', () => {
     expect(actions('ended-completed')).toEqual(['Restore event', 'Delete event']);
     expect(actions('ended-feed')).toEqual([]);
     expect(card('ended-feed').querySelector('.event-actions')).toBeNull();
+    const endedCard = card('ended-feed');
+    const countdown = endedCard.querySelector('.event-countdown')!;
+    expect(endedCard.getBoundingClientRect().right - countdown.getBoundingClientRect().right).toBeGreaterThanOrEqual(16);
     expect(card('hidden').querySelectorAll('.snooze button').length).toBe(4);
     const complete = spyOn(component, 'completeEvent');
     const edit = spyOn(component, 'openEventsDialog');
@@ -2123,6 +2155,8 @@ describe('planner dialogs', () => {
     component.store.completeOccurrence(key);
     component.now.set(new Date('2026-12-01T02:00:00Z'));
     fixture.detectChanges();
+    expect(component.visibleEvents()).toEqual([]);
+    component.showHiddenEvents.set(true);
     expect(component.visibleEvents().length).toBe(1);
     expect(eventStateKey(component.visibleEvents()[0])).not.toBe(key);
     expect(component.visibleEvents()[0].startsAt).toBe('2026-12-02T00:00:00.000Z');
